@@ -666,6 +666,37 @@ button:focus-visible{outline:2px solid var(--accent)}
   </div>
 </div>
 
+<!-- Profit calculator -->
+<div class="modal-backdrop" id="calcBackdrop">
+  <div class="modal">
+    <h3 id="calcTitle">Calculator</h3>
+    <p id="calcInfo"></p>
+    <input type="hidden" id="calcId">
+    <div class="form-grid">
+      <div class="field"><label for="calcPrice">Sell price (USD)</label><input id="calcPrice" type="number" min="0" step="any" placeholder="e.g. 120"></div>
+      <div class="field"><label for="calcQty">Quantity</label><input id="calcQty" type="number" min="0" step="any"></div>
+      <div class="field full"><label>Quick price</label>
+        <div class="rng" id="calcQuick" style="margin-top:0;flex-wrap:wrap">
+          <button type="button" data-cp="0.9">-10%</button>
+          <button type="button" data-cp="1.1">+10%</button>
+          <button type="button" data-cp="1.25">+25%</button>
+          <button type="button" data-cp="1.5">+50%</button>
+          <button type="button" data-cp="2">x2</button>
+          <button type="button" data-cp="3">x3</button>
+          <button type="button" data-cp="5">x5</button>
+          <button type="button" data-cp="10">x10</button>
+        </div>
+      </div>
+      <div class="field full"><label for="calcFee">Sell fee (optional)</label>
+        <div class="row2"><input id="calcFee" type="number" min="0" step="any" placeholder="e.g. 0.1"><select id="calcFeeUnit" class="fee-unit"><option value="pct">% of sale</option><option value="usd">$ USD</option></select></div>
+      </div>
+      <div class="field full"><label for="calcWant">Or: I want a profit of (USD) → show the price</label><input id="calcWant" type="number" step="any" placeholder="e.g. 500"></div>
+    </div>
+    <div class="notice" id="calcOut">—</div>
+    <div class="modal-actions"><button class="btn" type="button" id="calcClose">Close</button></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" style="display:none" role="status"></div>
 <div class="ptr" id="ptr">↓ Pull to refresh</div>
 
@@ -1116,7 +1147,7 @@ function renderCards() {
         ${hasBuy&&state.usdEgp>0?`<div class="lot-foot">P/L in EGP <b class="${cls}">${egpSigned(p.pnl)}</b></div>`:""}
         ${num(a.buyFee)>0?`<div class="lot-foot">Fees <b>${usd2(a.buyFee)}</b></div>`:""}
       </div>
-      <div class="asset-buttons"><button class="btn primary" data-buy="${id}">＋ Buy more</button><button class="btn" data-toggle="${id}">Buys · ${lots.length} ${open?"▴":"▾"}</button></div>
+      <div class="asset-buttons"><button class="btn primary" data-buy="${id}">＋ Buy more</button><button class="btn" data-calc="${id}" title="Calculator">🧮</button><button class="btn" data-toggle="${id}">Buys · ${lots.length} ${open?"▴":"▾"}</button></div>
     </article>`;
   }).join("");
 }
@@ -2012,6 +2043,9 @@ AR["Daily profit / loss"] = "الربح / الخسارة اليومية";
 AR["Daily log"] = "سجل الأرباح اليومي";
 AR["Market cap"] = "القيمة السوقية";
 AR["Rank"] = "الترتيب";
+AR["Calculator"] = "حاسبة"; AR["Sell price (USD)"] = "سعر البيع (USD)"; AR["Quantity"] = "الكمية"; AR["Quick price"] = "سعر سريع";
+AR["Sell fee (optional)"] = "رسوم البيع (اختياري)"; AR["Close"] = "إغلاق";
+AR["Or: I want a profit of (USD) → show the price"] = "أو: عايز أكسب (USD) → اعرض السعر";
 const EN = Object.fromEntries(Object.entries(AR).map(([k,v])=>[v,k]));
 let langQueued = false;
 function schedLang(){ if (langQueued) return; langQueued = true; requestAnimationFrame(()=>{ langQueued = false; applyLang(); }); }
@@ -2074,6 +2108,62 @@ $("manAdd").addEventListener("click",()=>{
   });
 })();
 
+/* ===== profit calculator ===== */
+const calcAsset = () => state.portfolio.find(x=>x.id===$("calcId").value);
+function openCalc(id){
+  const a = state.portfolio.find(x=>x.id===id); if (!a) return;
+  $("calcId").value = id;
+  $("calcTitle").textContent = "Calculator · "+a.symbol;
+  $("calcInfo").textContent = `You hold ${quantity(a.amount)} · avg buy ${a.buyPrice>0?money(a.buyPrice):"—"} · now ${priceFmt(priceOf(a))}`;
+  $("calcQty").value = a.amount; $("calcPrice").value = ""; $("calcFee").value = ""; $("calcWant").value = "";
+  previewCalc();
+  $("calcBackdrop").classList.add("open");
+  setTimeout(()=>$("calcPrice").focus(),50);
+}
+function calcCostBasis(a,q){
+  return q*a.buyPrice + (a.amount>0 ? num(a.buyFee)*q/a.amount : 0);
+}
+function previewCalc(fromWant){
+  const a = calcAsset(); if (!a) return;
+  const q = Math.min(num($("calcQty").value), a.amount), now = priceOf(a);
+  const fi = num($("calcFee").value), pct = $("calcFeeUnit").value==="pct";
+  const cost = a.buyPrice>0 ? calcCostBasis(a,q) : 0;
+  /* reverse: desired profit -> required price */
+  if (fromWant && $("calcWant").value!=="" && q>0) {
+    const want = num($("calcWant").value);
+    const target = cost + want;
+    const p = pct ? target/(q*(1-fi/100)) : (target+fi)/q;
+    if (p>0 && Number.isFinite(p)) $("calcPrice").value = +p.toPrecision(8);
+  }
+  const p = num($("calcPrice").value);
+  if (!(p>0) || !(q>0)) { $("calcOut").textContent = "Enter a price to see your profit."; return; }
+  const sellFee = pct ? q*p*fi/100 : fi, gross = q*p, net = gross-sellFee;
+  const pnl = net-cost, pc = cost>0 ? pnl/cost*100 : 0, cls = pnl>0?"green":pnl<0?"red":"";
+  const vsNow = net - q*now;
+  const be = a.buyPrice>0 && q>0 ? (pct ? cost/(q*(1-fi/100)) : (cost+fi)/q) : 0;
+  const egp = v => state.usdEgp>0 ? " · "+egpSigned(v) : "";
+  $("calcOut").innerHTML =
+    `Sale: ${quantity(q)} × ${priceFmt(p)} = <strong>${money(gross)}</strong>${sellFee>0?` − ${money(sellFee)} fee`:""} → <strong>${money(net)}</strong>${state.usdEgp>0?` <span class="muted">(${money(net*state.usdEgp,"EGP")})</span>`:""}<br>`+
+    (a.buyPrice>0
+      ? `Cost: <strong>${money(cost)}</strong><br>Profit: <strong class="${cls}">${pnl>0?"+":""}${money(pnl)} (${pc>=0?"+":""}${pc.toFixed(1)}%)</strong>${egp(pnl)}<br>Break-even price: <strong>${priceFmt(be)}</strong><br>`
+      : `<span class="muted">No buy price set, so profit can't be calculated.</span><br>`)+
+    `Vs. current price: <strong class="${vsNow>0?"green":vsNow<0?"red":""}">${vsNow>0?"+":""}${money(vsNow)}</strong> · Price change: <strong>${now>0?((p/now-1)*100).toFixed(1)+"%":"—"}</strong><br>`+
+    `USDC after sale: <strong>${money(num(state.cash)+net)}</strong>`;
+}
+$("calcPrice").addEventListener("input",()=>{ $("calcWant").value = ""; previewCalc(); });
+$("calcQty").addEventListener("input",()=>previewCalc());
+$("calcFee").addEventListener("input",()=>previewCalc());
+$("calcFeeUnit").addEventListener("change",()=>previewCalc());
+$("calcWant").addEventListener("input",()=>previewCalc(true));
+$("calcQuick").addEventListener("click",e=>{
+  const b = e.target.closest("[data-cp]"), a = calcAsset(); if (!b || !a) return;
+  const base = priceOf(a); if (!(base>0)) return;
+  $("calcPrice").value = +(base*Number(b.dataset.cp)).toPrecision(8); $("calcWant").value = "";
+  previewCalc();
+});
+$("calcClose").addEventListener("click",()=>$("calcBackdrop").classList.remove("open"));
+$("calcBackdrop").addEventListener("click",e=>{ if (e.target===$("calcBackdrop")) $("calcBackdrop").classList.remove("open"); });
+
 /* ===== events ===== */
 document.addEventListener("click",e=>{
   const t = e.target;
@@ -2087,6 +2177,7 @@ document.addEventListener("click",e=>{
   if ((el = pick("[data-close]"))) openClose(el.dataset.close);
   if ((el = pick("[data-buy]"))) openMove(el.dataset.buy,"buy");
   if ((el = pick("[data-transfer]"))) openMove(el.dataset.transfer,"transfer");
+  if ((el = pick("[data-calc]"))) openCalc(el.dataset.calc);
   if ((el = pick("[data-trade-del]")) && confirm("Delete this closed trade from the record?")) {
     state.trades = (state.trades||[]).filter(x=>x.id!==el.dataset.tradeDel); markPortfolioChanged(); render();
   }
@@ -2109,7 +2200,7 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("keydown",e=>{
   if (e.key !== "Escape") return;
-  closeModal(); $("closeBackdrop").classList.remove("open"); $("mvBackdrop").classList.remove("open"); $("cashBackdrop").classList.remove("open"); $("alBackdrop").classList.remove("open");
+  closeModal(); $("closeBackdrop").classList.remove("open"); $("mvBackdrop").classList.remove("open"); $("cashBackdrop").classList.remove("open"); $("alBackdrop").classList.remove("open"); $("calcBackdrop").classList.remove("open");
 });
 $("addBtn").addEventListener("click",()=>openModal());
 $("cancelBtn").addEventListener("click",closeModal);
