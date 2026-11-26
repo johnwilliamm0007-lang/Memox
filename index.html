@@ -468,6 +468,8 @@ button:focus-visible{outline:2px solid var(--accent)}
 @media(min-width:1400px){.asset-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .card-details .tgt{margin:0 0 6px;padding-bottom:8px;border-bottom:1px solid var(--border)}
 .mini-stats small{font-size:11px}
+.lot{grid-template-columns:52px 1fr auto auto auto}
+.lot-x[data-lot-pl]{font-size:11px;white-space:nowrap;border:1px solid var(--border);border-radius:999px}
 </style>
 </head>
 <body data-mview="watch">
@@ -631,6 +633,8 @@ button:focus-visible{outline:2px solid var(--accent)}
         <div class="field"><label for="mvQty">Quantity *</label><input id="mvQty" type="number" min="0" step="any" required></div>
         <div class="field" id="mvPriceRow"><label for="mvPrice" id="mvPriceLabel">Buy price (USD) *</label><input id="mvPrice" type="number" min="0" step="any"></div>
         <div class="field full" id="mvFeeRow"><label for="mvFee">Buy fee (optional)</label><div class="row2"><input id="mvFee" type="number" min="0" step="any" placeholder="e.g. 0.1"><select id="mvFeeUnit" class="fee-unit"><option value="pct">% of purchase</option><option value="usd">$ USD</option></select></div></div>
+        <div class="field full" id="mvExclRow"><label for="mvExcl">Profit / loss for this purchase</label><select id="mvExcl"><option value="0">Count profit and loss</option><option value="1">Ignore loss only (profit still counts)</option><option value="2">Ignore profit and loss</option></select></div>
+        <div class="field full" id="mvDeductRow"><label class="check"><input type="checkbox" id="mvDeduct" checked> Deduct the purchase cost from my USDC balance</label></div>
       </div>
       <div class="notice" id="mvPreview">—</div>
       <div class="modal-actions"><button class="btn" type="button" id="mvCancel">Cancel</button><button class="btn primary" type="submit" id="mvSubmit">Save</button></div>
@@ -779,7 +783,7 @@ function normalizeAsset(raw) {
     noPnl: raw.noPnl === undefined ? symbol === "LINEA" : !!raw.noPnl,
     price: num(raw.price || raw.currentPrice),
     change24h: num(raw.change24h || raw.priceChangePercent || 0),
-    lots: Array.isArray(raw.lots) ? raw.lots.map(l=>({id:safe(l.id||uid()),qty:num(l.qty),price:num(l.price),fee:num(l.fee),time:num(l.time)||Date.now()})) : []
+    lots: Array.isArray(raw.lots) ? raw.lots.map(l=>({id:safe(l.id||uid()),qty:num(l.qty),price:num(l.price),fee:num(l.fee),time:num(l.time)||Date.now(),x:(l.x===true||l.x===2)?2:(l.x===1?1:0)})) : []
   };
 }
 
@@ -811,24 +815,39 @@ function markPortfolioChanged(){ persist(); saveCloudPortfolio(); }
 const allSymbols = () => [...new Set([...state.portfolio.map(a=>a.symbol),...(state.watchlist||[])])];
 const priceOf = a => num(state.prices[a.symbol] ?? a.price);
 function totals() {
-  let assets=0,cost=0,pnlAssets=0,hasBuy=false;
+  let assets=0,cost=0,pnlAssets=0,pnlSum=0,hasBuy=false;
   for (const a of state.portfolio) {
     const v = a.amount * priceOf(a);
-    assets += v;
+    assets += incOf(a).q * priceOf(a);
     if (a.noPnl) continue;
     pnlAssets += v;
-    if (a.buyPrice > 0) { cost += a.amount*a.buyPrice + num(a.buyFee); hasBuy = true; }
+    const i = incOf(a);
+    pnlSum += i.pnl;
+    if (i.avg > 0) { cost += i.cost; hasBuy = true; }
   }
-  const cash = num(state.cash), value = assets + cash, pnl = pnlAssets - cost;
+  const cash = num(state.cash), value = assets + cash, pnl = pnlSum;
   return {value,assets,cash,cost,pnl,pnlPct:cost?pnl/cost*100:0,hasBuy};
 }
 const adjustCash = d => { state.cash = Math.round((num(state.cash)+d)*1e8)/1e8; };
 const currentEgp = v => state.usdEgp > 0 ? v * state.usdEgp : 0;
 const egpSigned = v => state.usdEgp > 0 ? (v>0?"+":"") + money(v*state.usdEgp,"EGP") : "—";
 function setStatus(ok,text){ $("liveDot").classList.toggle("live",!!ok); $("liveStatus").textContent = text; }
+const xm = l => (l.x===true||l.x===2) ? 2 : (l.x===1 ? 1 : 0);
+function incOf(a){
+  const L = ensureLots(a).filter(l=>xm(l)!==2), pl = L.filter(l=>l.price>0), pq = pl.reduce((t,l)=>t+l.qty,0);
+  const avg = pq>0 ? pl.reduce((t,l)=>t+l.qty*l.price,0)/pq : 0, p = priceOf(a);
+  let q=0, fee=0, cost=0, pnl=0;
+  for (const l of L) {
+    const lp = l.price>0 ? l.price : avg, lc = l.qty*lp+num(l.fee);
+    let d = l.qty*p-lc;
+    if (xm(l)===1 && d<0) d = 0;
+    q += l.qty; fee += num(l.fee); cost += lc; pnl += d;
+  }
+  return {q,avg,fee,cost,pnl};
+}
 function pnlFor(a) {
-  const cost = a.amount*a.buyPrice + num(a.buyFee), value = a.amount*priceOf(a);
-  return {cost,value,pnl:value-cost,pct:cost?(value-cost)/cost*100:0};
+  const i = incOf(a), cost = i.cost, value = i.q*priceOf(a);
+  return {cost,value,pnl:i.pnl,pct:cost?i.pnl/cost*100:0};
 }
 
 /* ===== purchase lots ===== */
@@ -843,7 +862,7 @@ function recalc(a){
   a.buyPrice=pq>0?priced.reduce((s,l)=>s+l.qty*l.price,0)/pq:0;
   a.buyFee=L.reduce((s,l)=>s+num(l.fee),0);
 }
-function addLot(a,qty,price,fee){ ensureLots(a); a.lots.push({id:uid(),qty,price,fee:num(fee),time:Date.now()}); recalc(a); }
+function addLot(a,qty,price,fee,x){ ensureLots(a); a.lots.push({id:uid(),qty,price,fee:num(fee),time:Date.now(),x:Number(x)||0}); recalc(a); }
 function scaleLots(a,newAmount){
   ensureLots(a);
   const f=a.amount>0?newAmount/a.amount:0;
@@ -1059,10 +1078,10 @@ function render() {
       const p=priceOf(a); if(!(p>0)) continue;
       const dd = dayOpen[a.symbol], o = dd && dd.u0===u0 ? dd.o : 0;
       if (o>0) {
-        for (const l of ensureLots(a)) { const ref = (l.time>=u0 && l.price>0) ? l.price : o; d += l.qty*(p-ref); base += l.qty*ref; }
+        for (const l of ensureLots(a)) { if (xm(l)===2) continue; const ref = (l.time>=u0 && l.price>0) ? l.price : o; let dl = l.qty*(p-ref); if (xm(l)===1 && dl<0) dl = 0; d += dl; base += l.qty*ref; }
       } else {
         approx = true;
-        const ch=num((state.changes||{})[a.symbol] ?? a.change24h), prev=p/(1+ch/100); d+=a.amount*(p-prev); base+=a.amount*prev;
+        const ch=num((state.changes||{})[a.symbol] ?? a.change24h), prev=p/(1+ch/100); const iq=incOf(a).q; d+=iq*(p-prev); base+=iq*prev;
       }
     }
     const rt=(state.trades||[]).filter(x=>x.time>=u0&&x.time<u0+864e5).reduce((s,x)=>s+num(x.pnl),0), dt=d+rt;
@@ -1111,7 +1130,7 @@ function renderCards() {
   grid.innerHTML = sorted.map(a => {
     const price = priceOf(a), value = a.amount*price, p = pnlFor(a), ch = num(a.change24h), hasBuy = a.buyPrice>0;
     const id = escapeHtml(a.id), lots = ensureLots(a), cls = p.pnl>0?"green":p.pnl<0?"red":"";
-    const share = Math.max(0,Math.min(100,value/total*100)), open = openDetails.has(a.id);
+    const share = Math.max(0,Math.min(100,incOf(a).q*price/total*100)), open = openDetails.has(a.id);
     const dateOf = t => new Date(t).toLocaleDateString("en-GB",{day:"numeric",month:"short"});
     return `<article class="panel asset-card${hasBuy&&p.pct<=-20?" deep-loss":""}">
       <div class="asset-top">${logoMarkup(a)}
@@ -1122,6 +1141,7 @@ function renderCards() {
             <button data-transfer="${id}">Transfer</button>
             <button data-close="${id}">Close position</button>
             <button data-edit="${id}">Edit</button>
+            <button data-nopnl="${id}">${a.noPnl?"Include in totals":"Exclude from totals"}</button>
             <button class="danger" data-delete="${id}">Delete</button>
           </div>
         </div>
@@ -1141,8 +1161,8 @@ function renderCards() {
       <div class="card-details ${open?"open":""}">
         ${(mcap[a.symbol]&&mcap[a.symbol].cap>0)?`<div class="tgt">Market cap <b style="color:var(--text)">${capFmt(mcap[a.symbol].cap)}</b>${mcap[a.symbol].rank?` · #${mcap[a.symbol].rank}`:""}</div>`:""}
         ${lots.map(l=>{
-  const lc=l.qty*l.price+num(l.fee), lp=l.qty*price-lc, lpc=lc>0?lp/lc*100:0, c=l.price>0?(lp>0?"green":lp<0?"red":""):"muted";
-  return `<div class="lot"><span class="lot-d">${dateOf(l.time)}</span><span class="lot-q">${quantity(l.qty)} <em>@ ${l.price>0?priceFmt(l.price):"—"}</em></span><span class="lot-pl ${c}">${l.price>0?`${lp>0?"+":""}${usd2(lp)}<small>${lpc>=0?"+":""}${lpc.toFixed(1)}%</small>`:"—"}</span><button class="lot-x" data-lot-del="${id}|${escapeHtml(l.id)}" aria-label="Delete purchase">✕</button></div>`;
+  const lc=l.qty*l.price+num(l.fee), lp0=l.qty*price-lc, lp=(xm(l)===1&&lp0<0)?0:lp0, lpc=lc>0?lp/lc*100:0, c=l.price>0?(lp>0?"green":lp<0?"red":""):"muted";
+  return `<div class="lot"><span class="lot-d">${dateOf(l.time)}</span><span class="lot-q">${quantity(l.qty)} <em>@ ${l.price>0?priceFmt(l.price):"—"}</em></span><span class="lot-pl ${xm(l)===2?"muted":c}">${(l.price>0&&xm(l)!==2)?`${lp>0?"+":""}${usd2(lp)}<small>${lpc>=0?"+":""}${lpc.toFixed(1)}%</small>`:"—"}</span><button class="lot-x" data-lot-pl="${id}|${escapeHtml(l.id)}" title="Tap to change: counted → ignore loss → ignore profit & loss" aria-label="Change P/L mode for this purchase">${["P/L ✓","No loss","No P/L"][xm(l)]}</button><button class="lot-x" data-lot-del="${id}|${escapeHtml(l.id)}" aria-label="Delete purchase">✕</button></div>`;
 }).join("")}
         ${hasBuy&&state.usdEgp>0?`<div class="lot-foot">P/L in EGP <b class="${cls}">${egpSigned(p.pnl)}</b></div>`:""}
         ${num(a.buyFee)>0?`<div class="lot-foot">Fees <b>${usd2(a.buyFee)}</b></div>`:""}
@@ -1327,7 +1347,7 @@ function renderDetail(){
     .map(([l,v])=>`<div class="pf ${v==null?"":v>0?"up":"down"}"><b>${v==null?"—":(v>0?"+":"")+v.toFixed(2)+"%"}</b><small>${l}</small></div>`).join("");
   let pos = "";
   if (held) {
-    const p = pnlFor(held), has = held.buyPrice>0, pc = p.pnl>0?"green":p.pnl<0?"red":""; const hiV = dHi>0 ? held.amount*dHi : 0, hiP = hiV-p.cost, hiPc = p.cost>0 ? hiP/p.cost*100 : 0, hc = hiP>0?"green":hiP<0?"red":"";
+    const p = pnlFor(held), has = held.buyPrice>0, pc = p.pnl>0?"green":p.pnl<0?"red":""; const hiV = dHi>0 ? incOf(held).q*dHi : 0, hiP = hiV-p.cost, hiPc = p.cost>0 ? hiP/p.cost*100 : 0, hc = hiP>0?"green":hiP<0?"red":"";
     pos = `<h4>Your position</h4><div class="dt-pos">
       <div>Holding<strong>${quantity(held.amount)} ${e}</strong></div>
       <div>Value<strong>${usd2(held.amount*price)}</strong></div>
@@ -1450,7 +1470,7 @@ function drawAllocation(){
   ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,size,size);
   const c = size/2, radius = 72;
   ctx.lineWidth = 24; ctx.lineCap = "butt";
-  const items = [...state.portfolio.map(a=>({symbol:a.symbol,value:a.amount*priceOf(a)})),{symbol:"USDC",value:num(state.cash)}].filter(i=>i.value>0).sort((a,b)=>b.value-a.value);
+  const items = [...state.portfolio.map(a=>({symbol:a.symbol,value:incOf(a).q*priceOf(a)})),{symbol:"USDC",value:num(state.cash)}].filter(i=>i.value>0).sort((a,b)=>b.value-a.value);
   const total = items.reduce((s,i)=>s+i.value,0);
   if (!total) {
     ctx.strokeStyle = "#1f1f1f"; ctx.beginPath(); ctx.arc(c,c,radius,0,Math.PI*2); ctx.stroke();
@@ -1831,6 +1851,7 @@ function openMove(id,mode){
   $("mvDir").value = "in"; $("mvQty").value = "";
   $("mvPrice").value = priceOf(a)||"";
   $("mvFee").value = ""; $("mvFeeUnit").value = "pct";
+  $("mvDeduct").checked = !a.noPnl; $("mvExcl").value = "0";
   syncMove();
   $("mvBackdrop").classList.add("open");
 }
@@ -1838,6 +1859,8 @@ function syncMove(){
   const k = mvKind();
   $("mvPriceRow").style.display = k==="out" ? "none" : "";
   $("mvFeeRow").style.display = k==="buy" ? "" : "none";
+  $("mvDeductRow").style.display = k==="buy" ? "" : "none";
+  $("mvExclRow").style.display = k==="buy" ? "" : "none";
   $("mvPriceLabel").textContent = k==="buy" ? "Buy price (USD) *" : "Cost basis price (USD)";
   $("mvSubmit").textContent = k==="buy" ? "Add purchase" : k==="in" ? "Add transfer" : "Record transfer out";
   previewMove();
@@ -1855,7 +1878,7 @@ function previewMove(){
   const c = calcMove(a);
   if (c.k==="out") { $("mvPreview").innerHTML = c.q>0 ? `After transfer: <strong>${quantity(c.newAmount)}</strong> held · avg buy stays ${a.buyPrice>0?money(a.buyPrice):"—"}.<br>No profit or loss is recorded.` : "Enter the quantity sent out."; return; }
   $("mvPreview").innerHTML = c.q>0&&c.p>0
-    ? `This ${c.k==="buy"?"purchase":"transfer"}: ${quantity(c.q)} × ${money(c.p)} = ${money(c.q*c.p)}${c.fee>0?` + ${money(c.fee)} fee`:""}<br>New quantity: <strong>${quantity(c.newAmount)}</strong> · New average: <strong>${money(c.newAvg)}</strong>${c.k==="in"?"<br>Cost basis defaults to the current price, so your profit/loss doesn't change.":""}${c.k==="buy"?`<br>USDC after: <strong>${money(num(state.cash)-c.q*c.p-c.fee)}</strong>`:""}`
+    ? `This ${c.k==="buy"?"purchase":"transfer"}: ${quantity(c.q)} × ${money(c.p)} = ${money(c.q*c.p)}${c.fee>0?` + ${money(c.fee)} fee`:""}<br>New quantity: <strong>${quantity(c.newAmount)}</strong> · New average: <strong>${money(c.newAvg)}</strong>${c.k==="in"?"<br>Cost basis defaults to the current price, so your profit/loss doesn't change.":""}${c.k==="buy"?`<br>USDC after: <strong>${money(num(state.cash)-($("mvDeduct").checked?c.q*c.p+c.fee:0))}</strong>`:""}`
     : "Enter quantity and price.";
 }
 function submitMove(e){
@@ -1871,10 +1894,12 @@ function submitMove(e){
     if (!(c.p>0) || !(c.fee>=0)) { alert("Enter a valid price."); return; }
     if (c.k==="buy") {
       const spend = c.q*c.p + c.fee;
-      if (spend > num(state.cash)+1e-9 && !confirm(`This purchase (${money(spend)}) is more than your USDC balance (${money(state.cash)}). The balance will go negative. Continue?`)) return;
-      adjustCash(-spend);
+      if ($("mvDeduct").checked) {
+        if (spend > num(state.cash)+1e-9 && !confirm(`This purchase (${money(spend)}) is more than your USDC balance (${money(state.cash)}). The balance will go negative. Continue?`)) return;
+        adjustCash(-spend);
+      }
     }
-    addLot(a,c.q,c.p,c.fee);
+    addLot(a,c.q,c.p,c.fee,c.k==="buy" ? Number($("mvExcl").value) : 0);
   }
   markPortfolioChanged();
   $("mvBackdrop").classList.remove("open");
@@ -2180,6 +2205,11 @@ document.addEventListener("click",e=>{
   if ((el = pick("[data-trade-del]")) && confirm("Delete this closed trade from the record?")) {
     state.trades = (state.trades||[]).filter(x=>x.id!==el.dataset.tradeDel); markPortfolioChanged(); render();
   }
+  if ((el = pick("[data-nopnl]"))) { const a = state.portfolio.find(x=>x.id===el.dataset.nopnl); if (a) { a.noPnl = !a.noPnl; markPortfolioChanged(); render(); } }
+  if ((el = pick("[data-lot-pl]"))) {
+    const [aid,lid] = el.dataset.lotPl.split("|"), a = state.portfolio.find(x=>x.id===aid), l = a && ensureLots(a).find(x=>x.id===lid);
+    if (l) { l.x = (xm(l)+1)%3; markPortfolioChanged(); render(); }
+  }
   if ((el = pick("[data-lot-del]"))) {
     const [aid,lid] = el.dataset.lotDel.split("|"), a = state.portfolio.find(x=>x.id===aid);
     if (a && confirm("Delete this purchase?")) {
@@ -2222,6 +2252,7 @@ $("nextMonth").addEventListener("click",()=>shiftMonth(1));
 $("mvForm").addEventListener("submit",submitMove);
 ["mvQty","mvPrice","mvFee"].forEach(id=>$(id).addEventListener("input",previewMove));
 $("mvFeeUnit").addEventListener("change",previewMove);
+$("mvDeduct").addEventListener("change",previewMove);
 $("mvDir").addEventListener("change",syncMove);
 $("mvCancel").addEventListener("click",()=>$("mvBackdrop").classList.remove("open"));
 $("cashBtn").addEventListener("click",()=>{ $("cashInput").value = num(state.cash)||""; $("cashBackdrop").classList.add("open"); setTimeout(()=>$("cashInput").focus(),50); });
