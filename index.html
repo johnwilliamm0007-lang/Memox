@@ -1558,8 +1558,7 @@ async function fetchExchangePrices(){
 function applyTicker(sym,price,pct,hi,lo,vol){
   if (!(price>0)) return false;
   state.prices[sym] = price;
-  const a = state.portfolio.find(x=>x.symbol===sym);
-  if (a) { a.change24h = pct; a.price = price; }
+  state.portfolio.forEach(a=>{ if (a.symbol===sym) { a.change24h = pct; a.price = price; } });
   state.changes = state.changes||{}; state.changes[sym] = pct; checkAlerts(sym,price);
   state.stats = state.stats||{}; state.stats[sym] = {high:hi,low:lo,vol};
   if (sym === termSym) updateTabTitle();
@@ -1708,19 +1707,19 @@ async function saveAsset(event){
   const duplicate = state.portfolio.find(a=>a.symbol===symbol && a.id!==id);
   const logo = $("coinLogo").value.trim();
   const tp = Math.max(0,num($("coinTp").value)), sl = Math.max(0,num($("coinSl").value)), note = $("coinNote").value.trim().slice(0,200);
-  if (duplicate) {
-    if (!confirm(`${symbol} is already in your portfolio. Add the quantity to the existing asset?`)) return;
-    const cur = priceOf(duplicate) || duplicate.buyPrice || buyPrice;
-    addLot(duplicate,amount,buyPrice>0?buyPrice:cur,fee);
-    if (logo) duplicate.logo = logo;
-    if (tp) duplicate.tp = tp; if (sl) duplicate.sl = sl; if (note) duplicate.note = note;
+  const makeNew = () => state.portfolio.push({id:uid(),symbol,name:$("coinName").value.trim()||resolvedName||symbol,amount,buyPrice,buyFee:fee,logo,tp,sl,note,noPnl:$("coinNoPnl").checked,price:0,change24h:0,
+      lots: amount>0 ? [{id:uid(),qty:amount,price:buyPrice,fee,time:Date.now()}] : []});
+  if (duplicate && !id) {
+    if (confirm(`${symbol} is already in your portfolio.\n\nOK = add to the existing card\nCancel = create a SEPARATE new card`)) {
+      const cur = priceOf(duplicate) || duplicate.buyPrice || buyPrice;
+      addLot(duplicate,amount,buyPrice>0?buyPrice:cur,fee);
+      if (logo) duplicate.logo = logo;
+      if (tp) duplicate.tp = tp; if (sl) duplicate.sl = sl; if (note) duplicate.note = note;
+    } else makeNew();
   } else if (existing) {
     Object.assign(existing,{symbol,name:$("coinName").value.trim()||resolvedName||symbol,amount,buyPrice,buyFee:fee,logo,tp,sl,note,noPnl:$("coinNoPnl").checked});
     existing.lots = amount>0 ? [{id:uid(),qty:amount,price:buyPrice,fee,time:Date.now()}] : [];
-  } else {
-    state.portfolio.push({id:uid(),symbol,name:$("coinName").value.trim()||resolvedName||symbol,amount,buyPrice,buyFee:fee,logo,tp,sl,note,noPnl:$("coinNoPnl").checked,price:0,change24h:0,
-      lots: amount>0 ? [{id:uid(),qty:amount,price:buyPrice,fee,time:Date.now()}] : []});
-  }
+  } else makeNew();
   if (deduct) adjustCash(-spend);
   markPortfolioChanged(); closeModal(); render(); fetchPrices(); connectLivePrices();
 }
