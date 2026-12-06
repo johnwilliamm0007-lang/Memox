@@ -471,6 +471,28 @@ button:focus-visible{outline:2px solid var(--accent)}
 .lot{grid-template-columns:52px 1fr auto auto auto}
 .lot-x[data-lot-pl]{font-size:11px;white-space:nowrap;border:1px solid var(--border);border-radius:999px}
 
+/* dex-style swap */
+.sw-modal{width:min(100%,440px);padding:20px}
+.sw-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.sw-head h3{margin:0}
+.sw-box{background:var(--raised);border:1px solid var(--border);border-radius:20px;padding:14px 16px}
+.sw-lbl{font-size:12px;color:var(--muted);margin-bottom:8px}
+.sw-row{display:flex;align-items:center;gap:10px}
+.sw-box .sw-amt{background:transparent;border:0;box-shadow:none;border-radius:0;padding:0;font-size:30px;font-weight:700;letter-spacing:-.02em;min-width:0;flex:1}
+.sw-box .sw-amt:focus-visible{outline:none;border:0;box-shadow:none}
+.sw-box .sw-amt::placeholder{color:var(--muted);opacity:.5}
+.sw-tok{display:flex;align-items:center;gap:8px;flex:none;background:var(--panel);border:1px solid var(--border2);border-radius:999px;padding:5px 12px 5px 6px}
+.sw-tok .coin-logo{width:28px;height:28px;flex:0 0 28px;font-size:9px}
+.sw-tok select,.sw-tok input{background:transparent;border:0;box-shadow:none;border-radius:0;padding:0;width:84px;font-weight:700;font-size:15px;text-transform:uppercase}
+.sw-tok select:focus-visible,.sw-tok input:focus-visible{border:0;box-shadow:none;outline:none}
+.sw-sub{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--muted)}
+.sw-sub b{color:var(--text);font-weight:600}
+.sw-mid{display:grid;place-items:center;margin:-12px 0;position:relative;z-index:1}
+.sw-mid span{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:var(--raised);border:4px solid var(--panel);color:var(--text);font-size:16px}
+.sw-info{margin:14px 0 10px;border-radius:14px;font-size:13px;line-height:1.8}
+.sw-adv{margin-bottom:14px;font-size:13px;color:var(--muted)}
+.sw-adv summary{cursor:pointer;padding:4px 0}
+.sw-go{width:100%;padding:16px;font-size:16px;border-radius:18px}
 /* swaps */
 @media(max-width:700px){
   .mnav{grid-template-columns:repeat(5,1fr)}
@@ -669,22 +691,29 @@ button:focus-visible{outline:2px solid var(--accent)}
 
 <!-- Swap -->
 <div class="modal-backdrop" id="swBackdrop">
-  <div class="modal">
-    <h3>New swap</h3>
-    <p id="swInfo">Sell one coin and receive another.</p>
+  <div class="modal sw-modal">
+    <div class="sw-head"><h3>Swap</h3><button class="icon-btn" type="button" id="swCancel" aria-label="Close">✕</button></div>
     <form id="swForm">
-      <div class="form-grid">
-        <div class="field full"><label for="swFrom">Swap from *</label><select id="swFrom"></select></div>
-        <div class="field"><label for="swQty">Quantity sold *</label><input id="swQty" type="number" min="0" step="any" required></div>
-        <div class="field"><label for="swPrice">Sell price (USD) *</label><input id="swPrice" type="number" min="0" step="any" required></div>
-        <div class="field"><label for="swTo">Swap to (symbol) *</label><input id="swTo" placeholder="SUI" maxlength="20" autocomplete="off" required></div>
-        <div class="field"><label for="swGet">Quantity received *</label><input id="swGet" type="number" min="0" step="any" required></div>
-        <div class="field full"><button type="button" class="small-action" id="swMarket">Fill received quantity at market rate</button></div>
-        <div class="field full"><label for="swFee">Swap fee (optional)</label><div class="row2"><input id="swFee" type="number" min="0" step="any" placeholder="e.g. 0.1"><select id="swFeeUnit" class="fee-unit"><option value="pct">% of sale</option><option value="usd">$ USD</option></select></div></div>
-        <div class="field full"><label class="check"><input type="checkbox" id="swRealize" checked> Record profit / loss of the sold coin (otherwise the cost basis carries over)</label></div>
+      <div class="sw-box">
+        <div class="sw-lbl">You pay</div>
+        <div class="sw-row"><input class="sw-amt" id="swQty" type="number" min="0" step="any" placeholder="0" required><div class="sw-tok"><span class="coin-logo" id="swFromLogo"></span><select id="swFrom" aria-label="Coin to sell"></select></div></div>
+        <div class="sw-sub"><span id="swPayUsd">$0.00</span><span>Balance: <b id="swBal">—</b> <button type="button" class="small-action" id="swHalf">50%</button> <button type="button" class="small-action" id="swMax">MAX</button></span></div>
       </div>
-      <div class="notice" id="swPreview">—</div>
-      <div class="modal-actions"><button class="btn" type="button" id="swCancel">Cancel</button><button class="btn primary" type="submit">Swap</button></div>
+      <div class="sw-mid"><span>↓</span></div>
+      <div class="sw-box">
+        <div class="sw-lbl">You receive</div>
+        <div class="sw-row"><input class="sw-amt" id="swGet" type="number" min="0" step="any" placeholder="0"><div class="sw-tok"><span class="coin-logo" id="swToLogo"></span><input id="swTo" placeholder="SUI" maxlength="20" autocomplete="off" required aria-label="Coin to receive"></div></div>
+        <div class="sw-sub"><span id="swGetUsd">$0.00</span><button type="button" class="small-action" id="swMarket">Market rate</button></div>
+      </div>
+      <div class="notice sw-info" id="swPreview">—</div>
+      <details class="sw-adv"><summary>Settings</summary>
+        <div class="form-grid" style="margin-top:12px">
+          <div class="field full"><label for="swPrice">Sell price of the coin you pay (USD)</label><input id="swPrice" type="number" min="0" step="any" required></div>
+          <div class="field full"><label for="swFee">Swap fee (optional)</label><div class="row2"><input id="swFee" type="number" min="0" step="any" placeholder="e.g. 0.1"><select id="swFeeUnit" class="fee-unit"><option value="pct">% of sale</option><option value="usd">$ USD</option></select></div></div>
+          <div class="field full"><label class="check"><input type="checkbox" id="swRealize"> Record profit / loss now (off = keep my original capital as the cost of the new coin)</label></div>
+        </div>
+      </details>
+      <button class="btn primary sw-go" type="submit">Swap</button>
     </form>
   </div>
 </div>
@@ -1975,34 +2004,70 @@ function openSwap(id){
   const sel = $("swFrom");
   sel.innerHTML = state.portfolio.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.symbol)} · ${quantity(a.amount)}</option>`).join("");
   if (id && state.portfolio.some(a=>a.id===id)) sel.value = id;
-  $("swTo").value = ""; $("swGet").value = ""; $("swFee").value = ""; $("swFeeUnit").value = "pct"; $("swRealize").checked = true;
+  $("swTo").value = ""; $("swGet").value = ""; $("swFee").value = ""; $("swFeeUnit").value = "pct"; $("swRealize").checked = false;
   syncSwapFrom();
   $("swBackdrop").classList.add("open");
   setTimeout(()=>$("swQty").focus(),50);
 }
+let swGetManual = false;
 function syncSwapFrom(){
   const a = swAsset(); if (!a) return;
-  $("swInfo").textContent = `You hold ${quantity(a.amount)} ${a.symbol}${a.buyPrice>0?" · avg buy "+money(a.buyPrice):""}`;
-  $("swQty").value = ""; $("swPrice").value = priceOf(a)||"";
+  $("swBal").textContent = quantity(a.amount)+" "+a.symbol;
+  $("swFromLogo").innerHTML = coinImg(a.symbol,a.logo||heldLogo(a.symbol));
+  $("swQty").value = a.amount||""; $("swPrice").value = priceOf(a)||"";
+  swGetManual = false; $("swGet").value = "";
   previewSwap();
 }
+const swQuote = {};
+const swPx = s => num(state.prices[s]) || num(swQuote[s]);
+let swQT = null;
+function queueSwapQuote(){
+  clearTimeout(swQT);
+  const s = $("swTo").value.trim().toUpperCase();
+  if (!s || swPx(s)>0) return;
+  swQT = setTimeout(async()=>{
+    const rc = await resolveCoin(s);
+    if (!rc || $("swTo").value.trim().toUpperCase()!==s) return;
+    let p = 0;
+    if (rc.src==="binance") p = num(rc.t.lastPrice);
+    else if (rc.src==="okx" || rc.src==="bybit") p = num(rc.t.price);
+    else if (rc.src==="gecko") { try { const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+encodeURIComponent(rc.id)+"&vs_currencies=usd"); if (r.ok) p = num(((await r.json())[rc.id]||{}).usd); } catch {} }
+    if (p>0) { swQuote[s] = p; previewSwap(); }
+  },600);
+}
 function calcSwap(a){
-  const q = num($("swQty").value), p = num($("swPrice").value), g = num($("swGet").value), fi = num($("swFee").value);
+  const q = num($("swQty").value), p = num($("swPrice").value), typed = swGetManual ? num($("swGet").value) : 0, fi = num($("swFee").value);
+  const to = $("swTo").value.trim().toUpperCase(), pt = swPx(to);
   const fee = $("swFeeUnit").value==="pct" ? q*p*fi/100 : fi;
   const buyFeePart = a.amount>0 ? num(a.buyFee)*q/a.amount : 0;
   const cost = q*a.buyPrice + buyFeePart, net = q*p - fee;
-  return {q,p,g,fee,buyFeePart,cost,net,pnl:net-cost};
+  const g = typed>0 ? typed : (pt>0 && net>0 ? net/pt : 0);
+  return {q,p,g,est:!(typed>0),pt,fee,buyFeePart,cost,net,pnl:net-cost};
 }
 function previewSwap(){
   const a = swAsset(); if (!a) return;
-  const c = calcSwap(a), to = $("swTo").value.trim().toUpperCase();
-  if (!(c.q>0) || !(c.p>0)) { $("swPreview").textContent = "Enter the quantity and the sell price."; return; }
-  const realize = $("swRealize").checked && a.buyPrice>0;
-  let h = `Sold: ${quantity(c.q)} ${a.symbol} × ${money(c.p)} = ${money(c.q*c.p)}${c.fee>0?` − ${money(c.fee)} fee`:""} → <strong>${money(c.net)}</strong>`;
-  if (c.g>0) h += `<br>Received: <strong>${quantity(c.g)} ${escapeHtml(to||"?")}</strong> · ${money((realize||!(a.buyPrice>0)?c.net:c.cost)/c.g)} each (cost basis)`;
-  if (realize) h += `<br>Realized result: <strong class="${c.pnl>0?"green":c.pnl<0?"red":""}">${c.pnl>0?"+":""}${money(c.pnl)}</strong>${state.usdEgp>0?" · "+egpSigned(c.pnl):""}`;
-  const pt = num(state.prices[to]);
-  if (pt>0 && c.g>0) h += `<br>Market rate: 1 ${a.symbol} ≈ ${quantity(+(priceOf(a)/pt).toPrecision(6))} ${escapeHtml(to)}`;
+  const c = calcSwap(a), to = $("swTo").value.trim().toUpperCase(), ok = /^[A-Z0-9._-]{1,20}$/.test(to), T = escapeHtml(to||"?");
+  const lg = $("swToLogo");
+  if (ok) { if (lg.dataset.s!==to) { lg.dataset.s = to; lg.innerHTML = coinImg(to,heldLogo(to)); } } else { lg.innerHTML = ""; delete lg.dataset.s; }
+  if (!swGetManual) $("swGet").value = c.g>0 ? +c.g.toPrecision(8) : "";
+  $("swPayUsd").textContent = c.q>0&&c.p>0 ? "≈ "+usd2(c.q*c.p) : "$0.00";
+  $("swGetUsd").textContent = c.g>0&&c.net>0 ? "≈ "+usd2(c.net) : "$0.00";
+  if (!(c.q>0) || !(c.p>0)) { $("swPreview").textContent = "Enter the amount you want to swap."; return; }
+  const hasBuy = a.buyPrice>0, realize = $("swRealize").checked && hasBuy, byValue = realize || !hasBuy;
+  const basis = byValue ? c.net : c.cost;
+  let h = "";
+  if (!to) h = "Choose the coin you want to receive.";
+  else if (c.g>0) {
+    const lp = basis/c.g;
+    h = `Rate: 1 ${a.symbol} = <strong>${quantity(+(c.g/c.q).toPrecision(6))} ${T}</strong>`;
+    if (hasBuy) h += `<br>Your capital: <strong>${money(c.cost)}</strong>`;
+    h += `<br>Average in ${T}: <strong>${money(lp)}</strong> <span class="muted">(${byValue?"swap value":"original capital"})</span>`;
+    const tg = state.portfolio.find(x=>x.symbol===to), pl = tg ? ensureLots(tg).filter(l=>l.price>0) : [];
+    const pq = pl.reduce((s,l)=>s+l.qty,0), pc = pl.reduce((s,l)=>s+l.qty*l.price,0);
+    if (tg && pq>0) h += `<br>With your existing ${T}: ${money(pc/pq)} → <strong>${money((pc+c.g*lp)/(pq+c.g))}</strong>`;
+    if (c.fee>0) h += `<br>Fee: ${money(c.fee)}`;
+    if (realize) h += `<br>Realized: <strong class="${c.pnl>0?"green":c.pnl<0?"red":""}">${c.pnl>0?"+":""}${money(c.pnl)}</strong>${state.usdEgp>0?" · "+egpSigned(c.pnl):""}`;
+  } else h = `Fetching the ${T} price… or type the amount you receive.`;
   $("swPreview").innerHTML = h;
 }
 async function submitSwap(e){
@@ -2012,7 +2077,8 @@ async function submitSwap(e){
   if (!/^[A-Z0-9._-]{1,20}$/.test(to)) { alert("Enter a valid coin symbol, such as SUI."); return; }
   if (to === a.symbol) { alert("Choose a different coin."); return; }
   if (!(c.q>0) || c.q>a.amount+1e-9) { alert("Quantity sold must be between 0 and "+quantity(a.amount)+"."); return; }
-  if (!(c.p>0) || !(c.g>0) || !(c.fee>=0)) { alert("Enter valid prices and quantities."); return; }
+  if (!(c.g>0)) { alert("No live price for "+to+" yet. Type the quantity received manually."); return; }
+  if (!(c.p>0) || !(c.fee>=0)) { alert("Enter valid prices and quantities."); return; }
   let target = state.portfolio.find(x=>x.symbol===to), resolvedName = "";
   if (!target && !srcOf(to) && !exOf(to) && !(num(state.prices[to])>0)) {
     const rc = await resolveCoin(to);
@@ -2037,20 +2103,17 @@ async function submitSwap(e){
 }
 $("swForm").addEventListener("submit",submitSwap);
 $("swFrom").addEventListener("change",syncSwapFrom);
-["swQty","swPrice","swTo","swGet","swFee"].forEach(id=>$(id).addEventListener("input",previewSwap));
+["swQty","swPrice","swTo","swFee"].forEach(id=>$(id).addEventListener("input",previewSwap));
+$("swTo").addEventListener("input",queueSwapQuote);
 $("swFeeUnit").addEventListener("change",previewSwap);
 $("swRealize").addEventListener("change",previewSwap);
 $("swapNew").addEventListener("click",()=>openSwap());
 $("swCancel").addEventListener("click",()=>$("swBackdrop").classList.remove("open"));
 $("swBackdrop").addEventListener("click",e=>{ if (e.target===$("swBackdrop")) $("swBackdrop").classList.remove("open"); });
-$("swMarket").addEventListener("click",()=>{
-  const a = swAsset(), to = $("swTo").value.trim().toUpperCase(), pt = num(state.prices[to]);
-  const c = a ? calcSwap(a) : null;
-  if (!c || !(c.q>0) || !(c.p>0)) { alert("Enter the quantity and sell price first."); return; }
-  if (!(pt>0)) { alert("No live price for "+(to||"this coin")+" yet. Add it to your watchlist first or type the quantity manually."); return; }
-  $("swGet").value = +(c.net/pt).toPrecision(8);
-  previewSwap();
-});
+$("swGet").addEventListener("input",()=>{ swGetManual = $("swGet").value!==""; previewSwap(); });
+$("swMarket").addEventListener("click",()=>{ swGetManual = false; $("swGet").value = ""; previewSwap(); });
+$("swMax").addEventListener("click",()=>{ const a = swAsset(); if (a) { $("swQty").value = a.amount; previewSwap(); } });
+$("swHalf").addEventListener("click",()=>{ const a = swAsset(); if (a) { $("swQty").value = +(a.amount/2).toPrecision(10); previewSwap(); } });
 document.addEventListener("click",e=>{
   const el = e.target.closest("[data-swap-del]");
   if (el && confirm("Delete this swap record? Your current holdings will not change.")) {
