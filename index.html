@@ -470,6 +470,15 @@ button:focus-visible{outline:2px solid var(--accent)}
 .mini-stats small{font-size:11px}
 .lot{grid-template-columns:52px 1fr auto auto auto}
 .lot-x[data-lot-pl]{font-size:11px;white-space:nowrap;border:1px solid var(--border);border-radius:999px}
+
+/* swaps */
+@media(max-width:700px){
+  .mnav{grid-template-columns:repeat(5,1fr)}
+  body[data-mview="swaps"] .terminal,
+  body[data-mview="swaps"] .stats,
+  body[data-mview="swaps"] .perf-strip{display:none!important}
+  body[data-mview="swaps"] .app{padding-top:14px}
+}
 </style>
 </head>
 <body data-mview="watch">
@@ -534,7 +543,7 @@ button:focus-visible{outline:2px solid var(--accent)}
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="Sections">
     <button class="tab active" data-tab="portfolio" type="button" role="tab">Portfolio</button>
-    <button class="tab" data-tab="trades" type="button" role="tab">Trades</button>
+    <button class="tab" data-tab="trades" type="button" role="tab">Trades</button><button class="tab" data-tab="swaps" type="button" role="tab">Swaps</button>
   </nav>
 
   <div class="tab-panel active" data-panel="portfolio">
@@ -565,6 +574,21 @@ button:focus-visible{outline:2px solid var(--accent)}
     </section>
   </div>
 
+<div class="tab-panel" data-panel="swaps">
+  <section class="panel section" style="margin-bottom:18px">
+    <div class="section-head">
+      <div><h3>Swaps</h3><p>Coin-to-coin swaps, kept separate from Trades</p></div>
+      <button class="btn primary" id="swapNew" type="button">＋ New swap</button>
+    </div>
+    <div class="mstats">
+      <div class="panel stat"><div class="stat-label">Swaps</div><div class="stat-value" id="swCount">0</div></div>
+      <div class="panel stat"><div class="stat-label">Realized P/L</div><div class="stat-value" id="swPnl">$0.00</div></div>
+      <div class="panel stat"><div class="stat-label">Fees paid</div><div class="stat-value" id="swFees">$0.00</div></div>
+    </div>
+    <div class="trade-list" id="swapList"></div>
+  </section>
+</div>
+
 <footer class="footer"><span>Memox · Personal portfolio tracker</span><span>Prices are indicative. The USD/EGP rate comes from Bybit P2P (CoinGecko is used if P2P is unavailable).</span></footer>
 
   <nav class="mnav" id="mnav" aria-label="Main navigation">
@@ -572,6 +596,7 @@ button:focus-visible{outline:2px solid var(--accent)}
     <button type="button" data-mv="chart"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 15l3-4 3 2 4-5"/></svg>Chart</button>
     <button type="button" data-mv="portfolio"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.5 6.5"/></svg>Portfolio</button>
     <button type="button" data-mv="trades"><svg viewBox="0 0 24 24"><path d="M7 8h13l-3-3M17 16H4l3 3"/></svg>Trades</button>
+    <button type="button" data-mv="swaps"><svg viewBox="0 0 24 24"><path d="M4 8h13l-3-3M20 16H7l3 3"/></svg>Swaps</button>
   </nav>
 </div>
 
@@ -638,6 +663,28 @@ button:focus-visible{outline:2px solid var(--accent)}
       </div>
       <div class="notice" id="mvPreview">—</div>
       <div class="modal-actions"><button class="btn" type="button" id="mvCancel">Cancel</button><button class="btn primary" type="submit" id="mvSubmit">Save</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- Swap -->
+<div class="modal-backdrop" id="swBackdrop">
+  <div class="modal">
+    <h3>New swap</h3>
+    <p id="swInfo">Sell one coin and receive another.</p>
+    <form id="swForm">
+      <div class="form-grid">
+        <div class="field full"><label for="swFrom">Swap from *</label><select id="swFrom"></select></div>
+        <div class="field"><label for="swQty">Quantity sold *</label><input id="swQty" type="number" min="0" step="any" required></div>
+        <div class="field"><label for="swPrice">Sell price (USD) *</label><input id="swPrice" type="number" min="0" step="any" required></div>
+        <div class="field"><label for="swTo">Swap to (symbol) *</label><input id="swTo" placeholder="SUI" maxlength="20" autocomplete="off" required></div>
+        <div class="field"><label for="swGet">Quantity received *</label><input id="swGet" type="number" min="0" step="any" required></div>
+        <div class="field full"><button type="button" class="small-action" id="swMarket">Fill received quantity at market rate</button></div>
+        <div class="field full"><label for="swFee">Swap fee (optional)</label><div class="row2"><input id="swFee" type="number" min="0" step="any" placeholder="e.g. 0.1"><select id="swFeeUnit" class="fee-unit"><option value="pct">% of sale</option><option value="usd">$ USD</option></select></div></div>
+        <div class="field full"><label class="check"><input type="checkbox" id="swRealize" checked> Record profit / loss of the sold coin (otherwise the cost basis carries over)</label></div>
+      </div>
+      <div class="notice" id="swPreview">—</div>
+      <div class="modal-actions"><button class="btn" type="button" id="swCancel">Cancel</button><button class="btn primary" type="submit">Swap</button></div>
     </form>
   </div>
 </div>
@@ -788,7 +835,7 @@ function normalizeAsset(raw) {
 }
 
 /* ===== state ===== */
-const defaultState = () => ({portfolio:[],prices:{},cash:0,usdEgp:0,history:[],watchlist:[],changes:{},stats:{},trades:[],alerts:[],daily:[],sources:{},updatedAt:null});
+const defaultState = () => ({portfolio:[],prices:{},cash:0,usdEgp:0,history:[],watchlist:[],changes:{},stats:{},trades:[],alerts:[],daily:[],sources:{},swaps:[],updatedAt:null});
 let state = defaultState();
 let currentUser = null, cloudReady = false, socket = null, reconnectTimer = null, rateTimer = null, sparkTimer = null, mkTimer = null;
 let activeStorageKey = STORAGE_KEY, cloudSaveTimer = null;
@@ -803,7 +850,7 @@ function saveCloudPortfolio() {
   if (!currentUser || !cloudReady) return;
   clearTimeout(cloudSaveTimer);
   const id = currentUser.uid;
-  const snapshot = {portfolio:state.portfolio,cash:num(state.cash),usdEgp:state.usdEgp,watchlist:state.watchlist,history:state.history,trades:state.trades||[],alerts:state.alerts||[],daily:state.daily||[],sources:state.sources||{},expenses:state.expenses||[]};
+  const snapshot = {portfolio:state.portfolio,cash:num(state.cash),usdEgp:state.usdEgp,watchlist:state.watchlist,history:state.history,trades:state.trades||[],alerts:state.alerts||[],daily:state.daily||[],sources:state.sources||{},expenses:state.expenses||[],swaps:state.swaps||[]};
   cloudSaveTimer = setTimeout(async () => {
     if (!currentUser || currentUser.uid !== id || !cloudReady) return;
     try { await setDoc(doc(db,"users",id),{...snapshot,updatedAt:serverTimestamp()},{merge:true}); }
@@ -1100,7 +1147,7 @@ function render() {
     $("perfChange").className = "perf-change " + (pc>0?"green":pc<0?"red":"");
   } else { $("perfChange").textContent = "Tracking started"; $("perfChange").className = "perf-change"; }
 
-  renderCards(); renderWatchlist(); renderDetail(); renderTrades(); drawChart(); drawAllocation(); updateTabTitle();
+  renderCards(); renderWatchlist(); renderDetail(); renderTrades(); renderSwaps(); drawChart(); drawAllocation(); updateTabTitle();
   if (lang==="ar") schedLang();
 }
 
@@ -1138,6 +1185,7 @@ function renderCards() {
         <span class="chg-chip ${ch>0?"up":ch<0?"down":""}" title="24h">${ch>0?"▲":ch<0?"▼":""} ${Math.abs(ch).toFixed(2)}% <i class="tf">24h</i></span>
         <div class="menu-wrap"><button class="icon-btn" data-menu="${id}" aria-label="More actions">⋯</button>
           <div class="menu ${openMenuId===a.id?"open":""}">
+            <button data-swap="${id}">Swap</button>
             <button data-transfer="${id}">Transfer</button>
             <button data-close="${id}">Close position</button>
             <button data-edit="${id}">Edit</button>
@@ -1906,6 +1954,110 @@ function submitMove(e){
   render(); fetchPrices(); connectLivePrices();
 }
 
+/* ===== swaps: separate tab ===== */
+const swAsset = () => state.portfolio.find(x=>x.id===$("swFrom").value);
+function renderSwaps(){
+  const L = [...(Array.isArray(state.swaps)?state.swaps:[])].sort((a,b)=>b.time-a.time);
+  const pnl = L.reduce((s,x)=>s+(x.real?num(x.pnl):0),0), fees = L.reduce((s,x)=>s+num(x.fee),0);
+  $("swCount").textContent = L.length;
+  $("swPnl").textContent = (pnl>0?"+":"")+usd2(pnl);
+  $("swPnl").className = "stat-value "+(pnl>0?"green":pnl<0?"red":"");
+  $("swFees").textContent = usd2(fees);
+  $("swapList").innerHTML = L.length ? L.map(x=>`<div class="trade-row">
+    <div style="min-width:0"><div><strong>${escapeHtml(x.from)} ⇄ ${escapeHtml(x.to)}</strong><span class="trade-date">${new Date(x.time).toLocaleDateString("en-GB")}</span></div>
+    <div class="trade-meta">${quantity(x.qty)} ${escapeHtml(x.from)} → ${quantity(x.got)} ${escapeHtml(x.to)} · value ${money(x.net)}</div></div>
+    <div class="trade-pnl ${x.real?(x.pnl>0?"green":x.pnl<0?"red":""):"muted"}">${x.real?(x.pnl>0?"+":"")+usd2(x.pnl):"—"}</div>
+    <button class="small-action" data-swap-del="${escapeHtml(x.id)}" aria-label="Delete swap record">✕</button></div>`).join("")
+    : `<div class="empty" style="padding:22px 10px">No swaps yet. Use “New swap” to record one.</div>`;
+}
+function openSwap(id){
+  if (!state.portfolio.length) { alert("Add an asset first."); return; }
+  const sel = $("swFrom");
+  sel.innerHTML = state.portfolio.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.symbol)} · ${quantity(a.amount)}</option>`).join("");
+  if (id && state.portfolio.some(a=>a.id===id)) sel.value = id;
+  $("swTo").value = ""; $("swGet").value = ""; $("swFee").value = ""; $("swFeeUnit").value = "pct"; $("swRealize").checked = true;
+  syncSwapFrom();
+  $("swBackdrop").classList.add("open");
+  setTimeout(()=>$("swQty").focus(),50);
+}
+function syncSwapFrom(){
+  const a = swAsset(); if (!a) return;
+  $("swInfo").textContent = `You hold ${quantity(a.amount)} ${a.symbol}${a.buyPrice>0?" · avg buy "+money(a.buyPrice):""}`;
+  $("swQty").value = ""; $("swPrice").value = priceOf(a)||"";
+  previewSwap();
+}
+function calcSwap(a){
+  const q = num($("swQty").value), p = num($("swPrice").value), g = num($("swGet").value), fi = num($("swFee").value);
+  const fee = $("swFeeUnit").value==="pct" ? q*p*fi/100 : fi;
+  const buyFeePart = a.amount>0 ? num(a.buyFee)*q/a.amount : 0;
+  const cost = q*a.buyPrice + buyFeePart, net = q*p - fee;
+  return {q,p,g,fee,buyFeePart,cost,net,pnl:net-cost};
+}
+function previewSwap(){
+  const a = swAsset(); if (!a) return;
+  const c = calcSwap(a), to = $("swTo").value.trim().toUpperCase();
+  if (!(c.q>0) || !(c.p>0)) { $("swPreview").textContent = "Enter the quantity and the sell price."; return; }
+  const realize = $("swRealize").checked && a.buyPrice>0;
+  let h = `Sold: ${quantity(c.q)} ${a.symbol} × ${money(c.p)} = ${money(c.q*c.p)}${c.fee>0?` − ${money(c.fee)} fee`:""} → <strong>${money(c.net)}</strong>`;
+  if (c.g>0) h += `<br>Received: <strong>${quantity(c.g)} ${escapeHtml(to||"?")}</strong> · ${money((realize||!(a.buyPrice>0)?c.net:c.cost)/c.g)} each (cost basis)`;
+  if (realize) h += `<br>Realized result: <strong class="${c.pnl>0?"green":c.pnl<0?"red":""}">${c.pnl>0?"+":""}${money(c.pnl)}</strong>${state.usdEgp>0?" · "+egpSigned(c.pnl):""}`;
+  const pt = num(state.prices[to]);
+  if (pt>0 && c.g>0) h += `<br>Market rate: 1 ${a.symbol} ≈ ${quantity(+(priceOf(a)/pt).toPrecision(6))} ${escapeHtml(to)}`;
+  $("swPreview").innerHTML = h;
+}
+async function submitSwap(e){
+  e.preventDefault();
+  const a = swAsset(); if (!a) return;
+  const c = calcSwap(a), to = $("swTo").value.trim().toUpperCase();
+  if (!/^[A-Z0-9._-]{1,20}$/.test(to)) { alert("Enter a valid coin symbol, such as SUI."); return; }
+  if (to === a.symbol) { alert("Choose a different coin."); return; }
+  if (!(c.q>0) || c.q>a.amount+1e-9) { alert("Quantity sold must be between 0 and "+quantity(a.amount)+"."); return; }
+  if (!(c.p>0) || !(c.g>0) || !(c.fee>=0)) { alert("Enter valid prices and quantities."); return; }
+  let target = state.portfolio.find(x=>x.symbol===to), resolvedName = "";
+  if (!target && !srcOf(to) && !exOf(to) && !(num(state.prices[to])>0)) {
+    const rc = await resolveCoin(to);
+    state.sources = state.sources||{};
+    if (rc && rc.src==="gecko" && rc.sym===to) { state.sources[to] = {id:rc.id,name:rc.name,logo:rc.logo}; resolvedName = rc.name; }
+    else if (rc && (rc.src==="okx"||rc.src==="bybit") && rc.sym===to) { state.sources[to] = {ex:rc.src}; applyTicker(to,rc.t.price,rc.t.pct,rc.t.hi,rc.t.lo,rc.t.vol); }
+    else if (!rc && !confirm(to+" was not found on Binance, OKX, Bybit or CoinGecko, so it will have no live price. Continue anyway?")) return;
+  }
+  const realize = $("swRealize").checked && a.buyPrice>0;
+  const lotPrice = (realize || !(a.buyPrice>0)) ? c.net/c.g : c.cost/c.g;
+  if (!Array.isArray(state.swaps)) state.swaps = [];
+  state.swaps.push({id:uid(),from:a.symbol,to,qty:c.q,got:c.g,price:c.p,fee:c.fee,net:c.net,pnl:realize?c.pnl:0,real:realize,time:Date.now()});
+  scaleLots(a,Math.max(0,a.amount-c.q));
+  if (a.amount < 1e-12) state.portfolio = state.portfolio.filter(x=>x.id!==a.id);
+  if (target) addLot(target,c.g,lotPrice,0,0);
+  else state.portfolio.push({id:uid(),symbol:to,name:resolvedName||to,amount:c.g,buyPrice:lotPrice,buyFee:0,logo:"",tp:0,sl:0,note:"",noPnl:false,price:0,change24h:0,
+    lots:[{id:uid(),qty:c.g,price:lotPrice,fee:0,time:Date.now()}]});
+  markPortfolioChanged();
+  $("swBackdrop").classList.remove("open");
+  render(); fetchPrices(); connectLivePrices();
+  toast(`Swapped ${quantity(c.q)} ${a.symbol} → ${quantity(c.g)} ${to}`);
+}
+$("swForm").addEventListener("submit",submitSwap);
+$("swFrom").addEventListener("change",syncSwapFrom);
+["swQty","swPrice","swTo","swGet","swFee"].forEach(id=>$(id).addEventListener("input",previewSwap));
+$("swFeeUnit").addEventListener("change",previewSwap);
+$("swRealize").addEventListener("change",previewSwap);
+$("swapNew").addEventListener("click",()=>openSwap());
+$("swCancel").addEventListener("click",()=>$("swBackdrop").classList.remove("open"));
+$("swBackdrop").addEventListener("click",e=>{ if (e.target===$("swBackdrop")) $("swBackdrop").classList.remove("open"); });
+$("swMarket").addEventListener("click",()=>{
+  const a = swAsset(), to = $("swTo").value.trim().toUpperCase(), pt = num(state.prices[to]);
+  const c = a ? calcSwap(a) : null;
+  if (!c || !(c.q>0) || !(c.p>0)) { alert("Enter the quantity and sell price first."); return; }
+  if (!(pt>0)) { alert("No live price for "+(to||"this coin")+" yet. Add it to your watchlist first or type the quantity manually."); return; }
+  $("swGet").value = +(c.net/pt).toPrecision(8);
+  previewSwap();
+});
+document.addEventListener("click",e=>{
+  const el = e.target.closest("[data-swap-del]");
+  if (el && confirm("Delete this swap record? Your current holdings will not change.")) {
+    state.swaps = (state.swaps||[]).filter(x=>x.id!==el.dataset.swapDel); markPortfolioChanged(); renderSwaps();
+  }
+});
+
 /* ===== price alerts + take-profit / stop-loss notifications ===== */
 const fired = new Set();
 function toast(msg){
@@ -1988,7 +2140,7 @@ function download(name,text,type){
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 }
 $("backupBtn").addEventListener("click",()=>{
-  const d = {app:"memox",version:3,exportedAt:new Date().toISOString(),portfolio:state.portfolio,cash:num(state.cash),watchlist:state.watchlist,trades:state.trades||[],alerts:state.alerts||[],daily:state.daily||[],sources:state.sources||{},history:state.history};
+  const d = {app:"memox",version:3,exportedAt:new Date().toISOString(),swaps:state.swaps||[],portfolio:state.portfolio,cash:num(state.cash),watchlist:state.watchlist,trades:state.trades||[],alerts:state.alerts||[],daily:state.daily||[],sources:state.sources||{},history:state.history};
   download("memox-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify(d,null,1),"application/json");
 });
 const parseCsv = t => t.replace(/^\uFEFF/,"").split(/\r?\n/).filter(l=>l.trim()).map(l=>{
@@ -2012,7 +2164,7 @@ $("importFile").addEventListener("change",async e=>{
       state = {...state,
         portfolio:d.portfolio.map(normalizeAsset).filter(Boolean), cash:num(d.cash),
         watchlist:Array.isArray(d.watchlist)?d.watchlist.filter(x=>/^[A-Z0-9]{1,20}$/.test(x)):[],
-        trades:Array.isArray(d.trades)?d.trades:[], alerts:Array.isArray(d.alerts)?d.alerts:[], daily:Array.isArray(d.daily)?d.daily:[],
+        swaps:Array.isArray(d.swaps)?d.swaps:[], trades:Array.isArray(d.trades)?d.trades:[], alerts:Array.isArray(d.alerts)?d.alerts:[], daily:Array.isArray(d.daily)?d.daily:[],
         sources:d.sources&&typeof d.sources==="object"?d.sources:{}, history:Array.isArray(d.history)?d.history:state.history};
       markPortfolioChanged(); render(); fetchPrices(); connectLivePrices();
       toast("Backup restored."); return;
@@ -2066,7 +2218,7 @@ const AR = {
 AR["Daily profit / loss"] = "الربح / الخسارة اليومية";
 AR["Daily log"] = "سجل الأرباح اليومي";
 AR["Market cap"] = "القيمة السوقية";
-AR["Rank"] = "الترتيب";
+AR["Rank"] = "الترتيب"; AR["Swap"] = "سواب"; AR["Swaps"] = "السواب"; AR["＋ New swap"] = "＋ سواب جديد"; AR["New swap"] = "سواب جديد";
 AR["Calculator"] = "حاسبة"; AR["Sell price (USD)"] = "سعر البيع (USD)"; AR["Quantity"] = "الكمية"; AR["Quick price"] = "سعر سريع";
 AR["Sell fee (optional)"] = "رسوم البيع (اختياري)"; AR["Close"] = "إغلاق";
 AR["Or: I want a profit of (USD) → show the price"] = "أو: عايز أكسب (USD) → اعرض السعر";
@@ -2201,6 +2353,7 @@ document.addEventListener("click",e=>{
   if ((el = pick("[data-close]"))) openClose(el.dataset.close);
   if ((el = pick("[data-buy]"))) openMove(el.dataset.buy,"buy");
   if ((el = pick("[data-transfer]"))) openMove(el.dataset.transfer,"transfer");
+  if ((el = pick("[data-swap]"))) { if (mq.matches) setMView("swaps"); else setTab("swaps"); openSwap(el.dataset.swap); }
   if ((el = pick("[data-calc]"))) openCalc(el.dataset.calc);
   if ((el = pick("[data-trade-del]")) && confirm("Delete this closed trade from the record?")) {
     state.trades = (state.trades||[]).filter(x=>x.id!==el.dataset.tradeDel); markPortfolioChanged(); render();
@@ -2229,7 +2382,7 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("keydown",e=>{
   if (e.key !== "Escape") return;
-  closeModal(); $("closeBackdrop").classList.remove("open"); $("mvBackdrop").classList.remove("open"); $("cashBackdrop").classList.remove("open"); $("alBackdrop").classList.remove("open"); $("calcBackdrop").classList.remove("open");
+  closeModal(); $("closeBackdrop").classList.remove("open"); $("mvBackdrop").classList.remove("open"); $("cashBackdrop").classList.remove("open"); $("alBackdrop").classList.remove("open"); $("calcBackdrop").classList.remove("open"); $("swBackdrop").classList.remove("open");
 });
 $("addBtn").addEventListener("click",()=>openModal());
 $("cancelBtn").addEventListener("click",closeModal);
@@ -2329,23 +2482,23 @@ $("watchGrid").addEventListener("keydown",e=>{
 /* ===== tabs ===== */
 const TAB_KEY = "coinfolio_tab";
 function setTab(name,save=true){
-  if (!["portfolio","trades"].includes(name)) name = "portfolio";
+  if (!["portfolio","trades","swaps"].includes(name)) name = "portfolio";
   document.querySelectorAll(".tab").forEach(b=>{ const on = b.dataset.tab===name; b.classList.toggle("active",on); b.setAttribute("aria-selected",on?"true":"false"); });
   document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("active",p.dataset.panel===name));
   if (save) { try { localStorage.setItem(TAB_KEY,name); } catch {} }
-  if (name==="portfolio") drawAllocation(); else renderTrades();
+  if (name==="portfolio") drawAllocation(); else if (name==="trades") renderTrades(); else renderSwaps();
 }
 $("tabs").addEventListener("click",e=>{ const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
 
 /* ===== mobile views (bottom navigation) ===== */
 function setMView(name,save=true){
-  if (!["watch","chart","portfolio","trades"].includes(name)) name = "watch";
+  if (!["watch","chart","portfolio","trades","swaps"].includes(name)) name = "watch";
   mview = name;
   document.body.dataset.mview = name;
   document.querySelectorAll("#mnav [data-mv]").forEach(b=>b.classList.toggle("active",b.dataset.mv===name));
   if (save) { try { localStorage.setItem(MV_KEY,name); } catch {} }
   if (!mq.matches) return;
-  if (name==="portfolio" || name==="trades") setTab(name,false);
+  if (name==="portfolio" || name==="trades" || name==="swaps") setTab(name,false);
   window.scrollTo(0,0);
   if (name==="chart") loadTermChart(true);
   else if (name==="portfolio") setTimeout(()=>{ drawChart(); drawAllocation(); },0);
@@ -2361,6 +2514,7 @@ function startApp(){
   setMView(mview,false);
   if (!Array.isArray(state.watchlist)) state.watchlist = [];
   if (!Array.isArray(state.alerts)) state.alerts = [];
+  if (!Array.isArray(state.swaps)) state.swaps = [];
   if (!state.changes || typeof state.changes !== "object") state.changes = {};
   if (!state.sources || typeof state.sources !== "object") state.sources = {};
   fixSources();
@@ -2459,7 +2613,8 @@ onAuthStateChanged(auth,async user=>{
         changes: {}, stats: {}, cash: num(cloud.cash),
         trades: Array.isArray(cloud.trades) ? cloud.trades : [],
         alerts: Array.isArray(cloud.alerts) ? cloud.alerts : [],
-        daily: mergeDaily(cloud.daily,local&&local.daily)};
+        daily: mergeDaily(cloud.daily,local&&local.daily),
+        swaps: Array.isArray(cloud.swaps) ? cloud.swaps : (local&&Array.isArray(local.swaps) ? local.swaps : [])};
       fixSources();
       persist();
       if (started) { render(); fetchPrices(); connectLivePrices(); }
