@@ -472,7 +472,7 @@ button:focus-visible{outline:2px solid var(--accent)}
 .lot-x[data-lot-pl]{font-size:11px;white-space:nowrap;border:1px solid var(--border);border-radius:999px}
 
 /* dex-style swap */
-.sw-modal{width:min(100%,440px);padding:20px}
+.sw-form{max-width:460px;margin:0 auto}
 .sw-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
 .sw-head h3{margin:0}
 .sw-box{background:var(--raised);border:1px solid var(--border);border-radius:20px;padding:14px 16px}
@@ -598,10 +598,32 @@ button:focus-visible{outline:2px solid var(--accent)}
 
 <div class="tab-panel" data-panel="swaps">
   <section class="panel section" style="margin-bottom:18px">
-    <div class="section-head">
-      <div><h3>Swaps</h3><p>Coin-to-coin swaps, kept separate from Trades</p></div>
-      <button class="btn primary" id="swapNew" type="button">＋ New swap</button>
-    </div>
+    <form id="swForm" class="sw-form">
+      <div class="sw-head"><h3>Swap</h3></div>
+      <div class="sw-box">
+        <div class="sw-lbl">You pay</div>
+        <div class="sw-row"><input class="sw-amt" id="swQty" type="number" min="0" step="any" placeholder="0" required><div class="sw-tok"><span class="coin-logo" id="swFromLogo"></span><select id="swFrom" aria-label="Coin to sell"></select></div></div>
+        <div class="sw-sub"><span id="swPayUsd">$0.00</span><span>Balance: <b id="swBal">—</b> <button type="button" class="small-action" id="swHalf">50%</button> <button type="button" class="small-action" id="swMax">MAX</button></span></div>
+      </div>
+      <div class="sw-mid"><span>↓</span></div>
+      <div class="sw-box">
+        <div class="sw-lbl">You receive</div>
+        <div class="sw-row"><input class="sw-amt" id="swGet" type="number" min="0" step="any" placeholder="0"><div class="sw-tok"><span class="coin-logo" id="swToLogo"></span><input id="swTo" placeholder="SUI" maxlength="20" autocomplete="off" required aria-label="Coin to receive"></div></div>
+        <div class="sw-sub"><span id="swGetUsd">$0.00</span><button type="button" class="small-action" id="swMarket">Market rate</button></div>
+      </div>
+      <div class="notice sw-info" id="swPreview">—</div>
+      <details class="sw-adv"><summary>Settings</summary>
+        <div class="form-grid" style="margin-top:12px">
+          <div class="field full"><label for="swPrice">Sell price of the coin you pay (USD)</label><input id="swPrice" type="number" min="0" step="any"></div>
+          <div class="field full"><label for="swFee">Swap fee (optional)</label><div class="row2"><input id="swFee" type="number" min="0" step="any" placeholder="e.g. 0.1"><select id="swFeeUnit" class="fee-unit"><option value="pct">% of sale</option><option value="usd">$ USD</option></select></div></div>
+          <div class="field full"><label class="check"><input type="checkbox" id="swRealize"> Record profit / loss now (off = keep my original capital as the cost of the new coin)</label></div>
+        </div>
+      </details>
+      <button class="btn primary sw-go" type="submit">Swap</button>
+    </form>
+  </section>
+  <section class="panel section" style="margin-bottom:18px">
+    <div class="section-head"><div><h3>Swap history</h3><p>Kept separate from Trades</p></div></div>
     <div class="mstats">
       <div class="panel stat"><div class="stat-label">Swaps</div><div class="stat-value" id="swCount">0</div></div>
       <div class="panel stat"><div class="stat-label">Realized P/L</div><div class="stat-value" id="swPnl">$0.00</div></div>
@@ -685,35 +707,6 @@ button:focus-visible{outline:2px solid var(--accent)}
       </div>
       <div class="notice" id="mvPreview">—</div>
       <div class="modal-actions"><button class="btn" type="button" id="mvCancel">Cancel</button><button class="btn primary" type="submit" id="mvSubmit">Save</button></div>
-    </form>
-  </div>
-</div>
-
-<!-- Swap -->
-<div class="modal-backdrop" id="swBackdrop">
-  <div class="modal sw-modal">
-    <div class="sw-head"><h3>Swap</h3><button class="icon-btn" type="button" id="swCancel" aria-label="Close">✕</button></div>
-    <form id="swForm">
-      <div class="sw-box">
-        <div class="sw-lbl">You pay</div>
-        <div class="sw-row"><input class="sw-amt" id="swQty" type="number" min="0" step="any" placeholder="0" required><div class="sw-tok"><span class="coin-logo" id="swFromLogo"></span><select id="swFrom" aria-label="Coin to sell"></select></div></div>
-        <div class="sw-sub"><span id="swPayUsd">$0.00</span><span>Balance: <b id="swBal">—</b> <button type="button" class="small-action" id="swHalf">50%</button> <button type="button" class="small-action" id="swMax">MAX</button></span></div>
-      </div>
-      <div class="sw-mid"><span>↓</span></div>
-      <div class="sw-box">
-        <div class="sw-lbl">You receive</div>
-        <div class="sw-row"><input class="sw-amt" id="swGet" type="number" min="0" step="any" placeholder="0"><div class="sw-tok"><span class="coin-logo" id="swToLogo"></span><input id="swTo" placeholder="SUI" maxlength="20" autocomplete="off" required aria-label="Coin to receive"></div></div>
-        <div class="sw-sub"><span id="swGetUsd">$0.00</span><button type="button" class="small-action" id="swMarket">Market rate</button></div>
-      </div>
-      <div class="notice sw-info" id="swPreview">—</div>
-      <details class="sw-adv"><summary>Settings</summary>
-        <div class="form-grid" style="margin-top:12px">
-          <div class="field full"><label for="swPrice">Sell price of the coin you pay (USD)</label><input id="swPrice" type="number" min="0" step="any" required></div>
-          <div class="field full"><label for="swFee">Swap fee (optional)</label><div class="row2"><input id="swFee" type="number" min="0" step="any" placeholder="e.g. 0.1"><select id="swFeeUnit" class="fee-unit"><option value="pct">% of sale</option><option value="usd">$ USD</option></select></div></div>
-          <div class="field full"><label class="check"><input type="checkbox" id="swRealize"> Record profit / loss now (off = keep my original capital as the cost of the new coin)</label></div>
-        </div>
-      </details>
-      <button class="btn primary sw-go" type="submit">Swap</button>
     </form>
   </div>
 </div>
@@ -1997,25 +1990,41 @@ function renderSwaps(){
     <div class="trade-meta">${quantity(x.qty)} ${escapeHtml(x.from)} → ${quantity(x.got)} ${escapeHtml(x.to)} · value ${money(x.net)}</div></div>
     <div class="trade-pnl ${x.real?(x.pnl>0?"green":x.pnl<0?"red":""):"muted"}">${x.real?(x.pnl>0?"+":"")+usd2(x.pnl):"—"}</div>
     <button class="small-action" data-swap-del="${escapeHtml(x.id)}" aria-label="Delete swap record">✕</button></div>`).join("")
-    : `<div class="empty" style="padding:22px 10px">No swaps yet. Use “New swap” to record one.</div>`;
+    : `<div class="empty" style="padding:22px 10px">No swaps yet.</div>`;
+  syncSwapForm();
+}
+function swapLabel(a){ const d = state.portfolio.filter(x=>x.symbol===a.symbol).length>1; return a.symbol+(d?" ("+quantity(a.amount)+")":""); }
+function syncSwapForm(){
+  const sel = $("swFrom"); if (!sel) return;
+  const sig = state.portfolio.map(a=>a.id+":"+a.amount).join("|");
+  if (sel.dataset.sig!==sig) {
+    const cur = sel.value;
+    sel.innerHTML = state.portfolio.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(swapLabel(a))}</option>`).join("");
+    sel.dataset.sig = sig;
+    if (state.portfolio.some(a=>a.id===cur)) sel.value = cur;
+  }
+  const a = swAsset();
+  if (!a) { swInitFor = ""; $("swBal").textContent = "—"; $("swPreview").textContent = "Add an asset to your portfolio first."; return; }
+  if (swInitFor!==sel.value) { syncSwapFrom(); return; }
+  $("swBal").textContent = quantity(a.amount)+" "+a.symbol;
+  if (!swPriceManual) { const px = priceOf(a); if (px>0) $("swPrice").value = px; }
+  previewSwap();
 }
 function openSwap(id){
-  if (!state.portfolio.length) { alert("Add an asset first."); return; }
-  const sel = $("swFrom");
-  sel.innerHTML = state.portfolio.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(a.symbol)} · ${quantity(a.amount)}</option>`).join("");
-  if (id && state.portfolio.some(a=>a.id===id)) sel.value = id;
-  $("swTo").value = ""; $("swGet").value = ""; $("swFee").value = ""; $("swFeeUnit").value = "pct"; $("swRealize").checked = false;
-  syncSwapFrom();
-  $("swBackdrop").classList.add("open");
-  setTimeout(()=>$("swQty").focus(),50);
+  syncSwapForm();
+  if (id && state.portfolio.some(a=>a.id===id)) $("swFrom").value = id;
+  $("swTo").value = ""; $("swFee").value = ""; $("swRealize").checked = false;
+  swInitFor = ""; syncSwapForm();
+  setTimeout(()=>$("swTo").focus(),50);
 }
+let swPriceManual = false, swInitFor = "";
 let swGetManual = false;
 function syncSwapFrom(){
   const a = swAsset(); if (!a) return;
   $("swBal").textContent = quantity(a.amount)+" "+a.symbol;
   $("swFromLogo").innerHTML = coinImg(a.symbol,a.logo||heldLogo(a.symbol));
   $("swQty").value = a.amount||""; $("swPrice").value = priceOf(a)||"";
-  swGetManual = false; $("swGet").value = "";
+  swGetManual = false; swPriceManual = false; swInitFor = $("swFrom").value; $("swGet").value = "";
   previewSwap();
 }
 const swQuote = {};
@@ -2097,19 +2106,17 @@ async function submitSwap(e){
   else state.portfolio.push({id:uid(),symbol:to,name:resolvedName||to,amount:c.g,buyPrice:lotPrice,buyFee:0,logo:"",tp:0,sl:0,note:"",noPnl:false,price:0,change24h:0,
     lots:[{id:uid(),qty:c.g,price:lotPrice,fee:0,time:Date.now()}]});
   markPortfolioChanged();
-  $("swBackdrop").classList.remove("open");
+  $("swTo").value = ""; $("swFee").value = ""; swInitFor = "";
   render(); fetchPrices(); connectLivePrices();
   toast(`Swapped ${quantity(c.q)} ${a.symbol} → ${quantity(c.g)} ${to}`);
 }
 $("swForm").addEventListener("submit",submitSwap);
 $("swFrom").addEventListener("change",syncSwapFrom);
+$("swPrice").addEventListener("input",()=>{ swPriceManual = true; });
 ["swQty","swPrice","swTo","swFee"].forEach(id=>$(id).addEventListener("input",previewSwap));
 $("swTo").addEventListener("input",queueSwapQuote);
 $("swFeeUnit").addEventListener("change",previewSwap);
 $("swRealize").addEventListener("change",previewSwap);
-$("swapNew").addEventListener("click",()=>openSwap());
-$("swCancel").addEventListener("click",()=>$("swBackdrop").classList.remove("open"));
-$("swBackdrop").addEventListener("click",e=>{ if (e.target===$("swBackdrop")) $("swBackdrop").classList.remove("open"); });
 $("swGet").addEventListener("input",()=>{ swGetManual = $("swGet").value!==""; previewSwap(); });
 $("swMarket").addEventListener("click",()=>{ swGetManual = false; $("swGet").value = ""; previewSwap(); });
 $("swMax").addEventListener("click",()=>{ const a = swAsset(); if (a) { $("swQty").value = a.amount; previewSwap(); } });
@@ -2445,7 +2452,7 @@ document.addEventListener("click",e=>{
 });
 document.addEventListener("keydown",e=>{
   if (e.key !== "Escape") return;
-  closeModal(); $("closeBackdrop").classList.remove("open"); $("mvBackdrop").classList.remove("open"); $("cashBackdrop").classList.remove("open"); $("alBackdrop").classList.remove("open"); $("calcBackdrop").classList.remove("open"); $("swBackdrop").classList.remove("open");
+  closeModal(); $("closeBackdrop").classList.remove("open"); $("mvBackdrop").classList.remove("open"); $("cashBackdrop").classList.remove("open"); $("alBackdrop").classList.remove("open"); $("calcBackdrop").classList.remove("open");
 });
 $("addBtn").addEventListener("click",()=>openModal());
 $("cancelBtn").addEventListener("click",closeModal);
