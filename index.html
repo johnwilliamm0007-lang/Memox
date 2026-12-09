@@ -489,9 +489,10 @@ button:focus-visible{outline:2px solid var(--accent)}
 .sw-sub b{color:var(--text);font-weight:600}
 .sw-mid{display:grid;place-items:center;margin:-12px 0;position:relative;z-index:1}
 .sw-mid span{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:var(--raised);border:4px solid var(--panel);color:var(--text);font-size:16px}
-.sw-mid button{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:var(--raised);border:4px solid var(--panel);color:var(--text);font-size:16px;padding:0;cursor:pointer;transition:transform .2s,background .15s}
+.sw-mid button{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:var(--raised);border:4px solid var(--panel);color:var(--text);font-size:16px;padding:0;cursor:pointer}
 .sw-mid button:hover{background:var(--hover)}
-.sw-mid button:active{transform:rotate(180deg)}
+.sw-tok select{width:auto;min-width:70px}
+.sw-tok #swTo{width:70px}
 .sw-info{margin:14px 0 10px;border-radius:14px;font-size:13px;line-height:1.8}
 .sw-adv{margin-bottom:14px;font-size:13px;color:var(--muted)}
 .sw-adv summary{cursor:pointer;padding:4px 0}
@@ -608,10 +609,10 @@ button:focus-visible{outline:2px solid var(--accent)}
         <div class="sw-row"><input class="sw-amt" id="swQty" type="number" min="0" step="any" placeholder="0" required><div class="sw-tok"><span class="coin-logo" id="swFromLogo"></span><select id="swFrom" aria-label="Coin to sell"></select></div></div>
         <div class="sw-sub"><span id="swPayUsd">$0.00</span><span>Balance: <b id="swBal">—</b> <button type="button" class="small-action" id="swHalf">50%</button> <button type="button" class="small-action" id="swMax">MAX</button></span></div>
       </div>
-      <div class="sw-mid"><button type="button" id="swFlip" aria-label="Flip swap direction" title="Flip">⇅</button></div>
+      <div class="sw-mid"><button type="button" id="swFlip" aria-label="Flip swap direction">⇅</button></div>
       <div class="sw-box">
         <div class="sw-lbl">You receive</div>
-        <div class="sw-row"><input class="sw-amt" id="swGet" type="number" min="0" step="any" placeholder="0"><div class="sw-tok"><span class="coin-logo" id="swToLogo"></span><input id="swTo" placeholder="SUI" maxlength="20" autocomplete="off" required aria-label="Coin to receive"></div></div>
+        <div class="sw-row"><input class="sw-amt" id="swGet" type="number" min="0" step="any" placeholder="0"><div class="sw-tok"><span class="coin-logo" id="swToLogo"></span><select id="swToSel" aria-label="Coin to receive"></select><input id="swTo" placeholder="SUI" maxlength="20" autocomplete="off" style="display:none" aria-label="Other coin"></div></div>
         <div class="sw-sub"><span id="swGetUsd">$0.00</span><button type="button" class="small-action" id="swMarket">Market rate</button></div>
       </div>
       <div class="notice sw-info" id="swPreview">—</div>
@@ -1508,4 +1509,1262 @@ function recordHistory(){
   const last = state.history[state.history.length-1], now = Date.now();
   if (!last || now-last.time > 15*60000) {
     state.history.push({time:now,value});
-    state.histo
+    state.history = state.history.slice(-700);
+    persist();
+  }
+}
+function drawChart(){
+  const canvas = $("portfolioChart"), ctx = canvas.getContext("2d");
+  const rect = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio||1;
+  if (!rect.width || !rect.height) return;
+  canvas.width = Math.round(rect.width*dpr); canvas.height = Math.round(rect.height*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  const w = rect.width, h = rect.height;
+  ctx.clearRect(0,0,w,h);
+  const current = totals().value;
+  const hist = perfRange>0 ? state.history.filter(p=>p.time>=Date.now()-perfRange*864e5) : state.history;
+  const points = (hist.length ? hist : [{value:current}]).map(p=>num(p.value));
+  if (points.length < 2) points.push(current);
+  const values = [...points,current].filter(Number.isFinite);
+  let min = Math.min(...values), max = Math.max(...values);
+  if (max === min) { max += Math.max(1,max*.02); min = Math.max(0,min-Math.max(1,min*.02)); }
+  const pad = 8, chartH = h-14, chartW = w-pad*2;
+  const coords = values.map((v,i)=>({x:pad+i/Math.max(1,values.length-1)*chartW,y:6+(max-v)/(max-min)*chartH}));
+  const up = values[values.length-1] >= values[0], col = up ? "#22c993" : "#ff5c61";
+  ctx.beginPath(); coords.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
+  ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.stroke();
+  const last = coords[coords.length-1];
+  ctx.beginPath(); ctx.arc(last.x,last.y,4,0,Math.PI*2); ctx.fillStyle = col; ctx.fill();
+}
+const ALLOC_COLORS = ["#4ea1ff","#22c993","#f59e0b","#8b5cf6","#ff5c61","#06b6d4","#ec4899","#6b6b6b"];
+function drawAllocation(){
+  const canvas = $("allocChart"), legend = $("allocLegend");
+  const ctx = canvas.getContext("2d"), dpr = window.devicePixelRatio||1, size = 180;
+  canvas.width = size*dpr; canvas.height = size*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,size,size);
+  const c = size/2, radius = 72;
+  ctx.lineWidth = 24; ctx.lineCap = "butt";
+  const items = [...state.portfolio.map(a=>({symbol:a.symbol,value:incOf(a).q*priceOf(a)})),{symbol:"USDC",value:num(state.cash)}].filter(i=>i.value>0).sort((a,b)=>b.value-a.value);
+  const total = items.reduce((s,i)=>s+i.value,0);
+  if (!total) {
+    ctx.strokeStyle = "#1f1f1f"; ctx.beginPath(); ctx.arc(c,c,radius,0,Math.PI*2); ctx.stroke();
+    legend.innerHTML = '<div class="muted">Add assets with live prices to see how your portfolio is split.</div>';
+    return;
+  }
+  const shown = items.slice(0,7);
+  const rest = items.slice(7).reduce((s,i)=>s+i.value,0);
+  if (rest > 0) shown.push({symbol:"Others",value:rest});
+  let angle = -Math.PI/2;
+  shown.forEach((item,i)=>{
+    const slice = item.value/total*Math.PI*2, gap = shown.length>1 ? 0.03 : 0;
+    ctx.strokeStyle = ALLOC_COLORS[i%ALLOC_COLORS.length];
+    ctx.beginPath(); ctx.arc(c,c,radius,angle+gap/2,angle+slice-gap/2); ctx.stroke();
+    angle += slice;
+  });
+  legend.innerHTML = shown.map((item,i)=>`<div class="alloc-row"><span class="alloc-dot" style="background:${ALLOC_COLORS[i%ALLOC_COLORS.length]}"></span><strong>${escapeHtml(item.symbol)}</strong><span class="val">${usd2(item.value)}</span><span class="pct">${(item.value/total*100).toFixed(1)}%</span></div>`).join("");
+}
+
+/* ===== find any coin: Binance first, then CoinGecko ===== */
+const okxT = t => { const p = num(t.last), o = num(t.open24h); return {price:p,pct:o>0?(p/o-1)*100:0,hi:num(t.high24h),lo:num(t.low24h),vol:num(t.volCcy24h)*p}; };
+const bybT = t => ({price:num(t.lastPrice),pct:num(t.price24hPcnt)*100,hi:num(t.highPrice24h),lo:num(t.lowPrice24h),vol:num(t.turnover24h)});
+async function resolveCoin(raw){
+  const q = String(raw||"").trim(); if (!q) return null;
+  if (/^[A-Za-z0-9]{1,20}$/.test(q)) {
+    try {
+      const r = await fetch("https://api.binance.com/api/v3/ticker/24hr?symbol="+encodeURIComponent(q.toUpperCase()+"USDT"),{cache:"no-store"});
+      if (r.ok) { const t = await r.json(); if (num(t.lastPrice) > 0) return {src:"binance",sym:q.toUpperCase(),t}; }
+    } catch {}
+  }
+  if (/^[A-Za-z0-9]{1,20}$/.test(q)) {
+    const u = q.toUpperCase();
+    try {
+      const r = await fetch("https://www.okx.com/api/v5/market/ticker?instId="+u+"-USDT",{cache:"no-store"});
+      if (r.ok) { const t = ((await r.json()).data||[])[0]; if (t && num(t.last) > 0) return {src:"okx",sym:u,t:okxT(t)}; }
+    } catch {}
+    try {
+      const r = await fetch("https://api.bybit.com/v5/market/tickers?category=spot&symbol="+u+"USDT",{cache:"no-store"});
+      if (r.ok) { const t = (((await r.json()).result||{}).list||[])[0]; if (t && num(t.lastPrice) > 0) return {src:"bybit",sym:u,t:bybT(t)}; }
+    } catch {}
+  }
+  try {
+    const r = await fetch("https://api.coingecko.com/api/v3/search?query="+encodeURIComponent(q));
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    const low = q.toLowerCase();
+    const m = ((await r.json()).coins||[]).filter(c=>String(c.symbol).toLowerCase()===low || c.id===low)
+      .sort((a,b)=>(a.market_cap_rank||1e9)-(b.market_cap_rank||1e9))[0];
+    if (m) {
+      const sym = String(m.symbol).toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,20);
+      if (sym) return {src:"gecko",sym,id:m.id,name:m.name,logo:m.large||m.thumb||""};
+    }
+  } catch {}
+  return null;
+}
+async function fetchGeckoPrices(){
+  const src = state.sources||{}, syms = allSymbols().filter(s=>src[s]&&src[s].id);
+  if (!syms.length) return 0;
+  const ids = [...new Set(syms.map(s=>src[s].id))];
+  let n = 0;
+  try {
+    const r = await fetch("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&per_page=250&ids="+encodeURIComponent(ids.join(",")),{cache:"no-store"});
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    for (const c of await r.json()) {
+      for (const s of syms) {
+        if (src[s].id !== c.id) continue;
+        if (applyTicker(s,num(c.current_price),num(c.price_change_percentage_24h),num(c.high_24h),num(c.low_24h),num(c.total_volume))) {
+          n++; if (c.image && !src[s].logo) src[s].logo = c.image;
+        }
+      }
+    }
+  } catch (e) { console.warn("CoinGecko prices failed:",e); }
+  return n;
+}
+
+/* ===== OKX / Bybit prices (polled); also rescues CoinGecko coins that have no price ===== */
+async function fetchExchangePrices(){
+  const src = state.sources||{}, all = allSymbols();
+  const cand = all.filter(s=>src[s] && (src[s].ex || (src[s].id && !(num(state.prices[s])>0))));
+  if (!cand.length) return 0;
+  let okx = null, byb = null, n = 0, moved = false;
+  if (cand.some(s=>src[s].ex!=="bybit")) try {
+    const r = await fetch("https://www.okx.com/api/v5/market/tickers?instType=SPOT",{cache:"no-store"});
+    if (r.ok) { okx = {}; for (const t of (await r.json()).data||[]) if (/-USDT$/.test(t.instId)) okx[t.instId.slice(0,-5)] = okxT(t); }
+  } catch {}
+  if (cand.some(s=>src[s].ex!=="okx")) try {
+    const r = await fetch("https://api.bybit.com/v5/market/tickers?category=spot",{cache:"no-store"});
+    if (r.ok) { byb = {}; for (const t of ((await r.json()).result||{}).list||[]) if (/USDT$/.test(t.symbol)) byb[t.symbol.slice(0,-4)] = bybT(t); }
+  } catch {}
+  for (const s of cand) {
+    const e = src[s].ex;
+    let t = null, from = e;
+    if (e === "okx") t = okx && okx[s];
+    else if (e === "bybit") t = byb && byb[s];
+    else if (okx && okx[s]) { t = okx[s]; from = "okx"; }
+    else if (byb && byb[s]) { t = byb[s]; from = "bybit"; }
+    if (!t || !applyTicker(s,t.price,t.pct,t.hi,t.lo,t.vol)) continue;
+    n++;
+    if (!e) { src[s] = {ex:from,name:src[s].name,logo:src[s].logo}; moved = true; }
+  }
+  if (moved) { state.sources = src; saveCloudPortfolio(); }
+  return n;
+}
+
+/* ===== prices: Binance REST snapshot + WebSocket ===== */
+function applyTicker(sym,price,pct,hi,lo,vol){
+  if (!(price>0)) return false;
+  state.prices[sym] = price;
+  state.portfolio.forEach(a=>{ if (a.symbol===sym) { a.change24h = pct; a.price = price; } });
+  state.changes = state.changes||{}; state.changes[sym] = pct; checkAlerts(sym,price);
+  state.stats = state.stats||{}; state.stats[sym] = {high:hi,low:lo,vol};
+  if (sym === termSym) updateTabTitle();
+  return true;
+}
+async function fetchPrices(){
+  fixSources();
+  fetchDayOpens();
+  fetchMarketCaps();
+  const all = allSymbols();
+  if (!all.length) { setStatus(true,"Add assets to begin"); return; }
+  const symbols = all.filter(s=>!(state.sources||{})[s]);
+  let ok = 0;
+  const fromRest = t => { if (applyTicker(t.symbol.replace(/USDT$/i,"").toUpperCase(),num(t.lastPrice),num(t.priceChangePercent),num(t.highPrice),num(t.lowPrice),num(t.quoteVolume))) ok++; };
+  for (let i=0;i<symbols.length;i+=80) {
+    const chunk = symbols.slice(i,i+80);
+    try {
+      const r = await fetch("https://api.binance.com/api/v3/ticker/24hr?symbols="+encodeURIComponent(JSON.stringify(chunk.map(s=>s+"USDT"))),{cache:"no-store"});
+      if (!r.ok) throw new Error("HTTP "+r.status);
+      (await r.json()).forEach(fromRest);
+    } catch {
+      for (const s of chunk) {
+        try {
+          const r = await fetch("https://api.binance.com/api/v3/ticker/24hr?symbol="+encodeURIComponent(s+"USDT"),{cache:"no-store"});
+          if (r.ok) fromRest(await r.json());
+        } catch {}
+      }
+    }
+  }
+  ok += await fetchGeckoPrices();
+  ok += await fetchExchangePrices();
+  if (ok) {
+    state.updatedAt = Date.now(); persist(); recordHistory(); render();
+    setStatus(true, socket && socket.readyState===WebSocket.OPEN ? "Live prices connected" : "Prices refreshed");
+  } else setStatus(false,"Price API unavailable");
+}
+let liveRenderTimer = null;
+function scheduleLiveRender(){
+  if (liveRenderTimer) return;
+  liveRenderTimer = setTimeout(()=>{ liveRenderTimer = null; persist(); recordHistory(); render(); }, 1000);
+}
+function connectLivePrices(){
+  clearTimeout(reconnectTimer);
+  if (socket) { socket.onclose = null; try { socket.close(); } catch {} }
+  fixSources();
+  const symbols = allSymbols().filter(x=>!(state.sources||{})[x]).map(x=>x.toLowerCase()+"usdt");
+  if (!symbols.length) { socket = null; setStatus(true,allSymbols().length?"Prices refresh every 30s":"Add assets to begin"); return; }
+  try {
+    socket = new WebSocket("wss://stream.binance.com:9443/stream?streams="+symbols.map(s=>s+"@ticker").join("/"));
+    socket.onopen = () => setStatus(true,"Live prices connected");
+    socket.onmessage = ev => {
+      try {
+        const t = JSON.parse(ev.data).data;
+        if (!t || !t.s) return;
+        if (applyTicker(t.s.replace(/USDT$/i,"").toUpperCase(),num(t.c),num(t.P),num(t.h),num(t.l),num(t.q))) { state.updatedAt = Date.now(); scheduleLiveRender(); }
+      } catch {}
+    };
+    socket.onerror = () => setStatus(false,"Live connection issue");
+    socket.onclose = () => { setStatus(false,"Reconnecting…"); reconnectTimer = setTimeout(connectLivePrices,4000); };
+  } catch { setStatus(false,"WebSocket unavailable"); reconnectTimer = setTimeout(connectLivePrices,5000); }
+}
+
+/* ===== USD/EGP from CoinGecko (USDT/EGP); keeps the last saved rate if a refresh fails ===== */
+let rateUpdatedAt = 0;
+/* ===== USD/EGP from Bybit P2P via Cloudflare Worker (falls back to CoinGecko) ===== */
+const P2P_URL = "https://p2p-rate.johnwilliamm0007.workers.dev/";
+async function tryP2P(){
+  if (num(state.usdEgpManual) > 0) return false;
+  const pill = document.querySelector(".rate-pill");
+  const ctrl = new AbortController(), t = setTimeout(()=>ctrl.abort(),8000);
+  try {
+    const r = await fetch(P2P_URL,{cache:"no-store",signal:ctrl.signal});
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    const p = num((await r.json()).price);
+    if (!(p > 1)) throw new Error("No rate");
+    state.usdEgp = p; rateUpdatedAt = Date.now();
+    if (pill) pill.title = "USD / EGP · Bybit P2P (auto)";
+    persist(); render(); return true;
+  } catch (e) {
+    console.warn("P2P rate failed, using CoinGecko:",e);
+    if (pill) pill.title = "USD / EGP · CoinGecko (P2P unavailable)";
+    return false;
+  } finally { clearTimeout(t); }
+}
+async function fetchUsdEgpRate(){
+  if (await tryP2P()) return;
+  const ctrl = new AbortController(), t = setTimeout(()=>ctrl.abort(),8000);
+  try {
+    const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=tether&vs_currencies=egp",{cache:"no-store",signal:ctrl.signal});
+    if (!r.ok) throw new Error("HTTP "+r.status);
+    const p = num((await r.json())?.tether?.egp);
+    if (!(p > 1)) throw new Error("No rate");
+    state.usdEgp = p; rateUpdatedAt = Date.now();
+  } catch (e) { console.warn("USD/EGP rate failed:",e); }
+  finally { clearTimeout(t); }
+  persist(); render();
+}
+document.addEventListener("visibilitychange",()=>{ if (!document.hidden && (!state.usdEgp || Date.now()-rateUpdatedAt > 30000)) fetchUsdEgpRate(); });
+
+/* ===== add / edit asset ===== */
+function openModal(asset=null){
+  $("coinForm").reset();
+  $("editId").value = asset?.id||"";
+  $("modalTitle").textContent = asset ? "Edit asset" : "Add an asset";
+  $("coinSymbol").value = asset?.symbol||"";
+  $("coinName").value = asset?.name||"";
+  $("coinAmount").value = asset ? asset.amount : "";
+  $("coinBuy").value = asset?.buyPrice||"";
+  $("coinLogo").value = asset?.logo||"";
+  $("coinTp").value = asset?.tp||""; $("coinSl").value = asset?.sl||""; $("coinNote").value = asset?.note||""; $("coinNoPnl").checked = !!asset?.noPnl;
+  $("coinFee").value = asset?.buyFee||""; $("coinFeeUnit").value = asset ? "usd" : "pct";
+  $("coinDeduct").checked = true; $("coinDeductRow").style.display = asset ? "none" : "";
+  previewBuy();
+  $("modalBackdrop").classList.add("open");
+  setTimeout(()=>$("coinSymbol").focus(),50);
+}
+const closeModal = () => $("modalBackdrop").classList.remove("open");
+function previewBuy(){
+  const q = num($("coinAmount").value), pr = num($("coinBuy").value), fi = num($("coinFee").value);
+  const fee = $("coinFeeUnit").value==="pct" ? q*pr*fi/100 : fi;
+  $("buyPreview").innerHTML = pr>0&&q>0 ? `Total purchase: ${quantity(q)} × ${money(pr)} = ${money(q*pr)}${fee>0?` + ${money(fee)} fee`:""} → <strong>${money(q*pr+fee)}</strong>` : "Enter quantity and buy price to see the total cost.";
+}
+async function saveAsset(event){
+  event.preventDefault();
+  const id = $("editId").value, symbol = $("coinSymbol").value.trim().toUpperCase();
+  const amount = Number($("coinAmount").value);
+  const buyPrice = $("coinBuy").value==="" ? 0 : Number($("coinBuy").value);
+  const feeIn = $("coinFee").value==="" ? 0 : Number($("coinFee").value);
+  const fee = $("coinFeeUnit").value==="pct" ? amount*buyPrice*feeIn/100 : feeIn;
+  if (!/^[A-Z0-9._-]{1,20}$/.test(symbol)) { alert("Enter a valid coin symbol, such as BTC or SOL."); return; }
+  if (![amount,buyPrice,fee].every(Number.isFinite) || amount<0 || buyPrice<0 || fee<0) { alert("Enter valid positive values."); return; }
+  let resolvedName = "";
+  if (FORCE_BYBIT.includes(symbol)) {
+    state.sources = state.sources||{};
+    if (!(state.sources[symbol] && state.sources[symbol].ex==="bybit")) state.sources[symbol] = {ex:"bybit",name:"",logo:""};
+  } else if (!srcOf(symbol) && !exOf(symbol) && !(num(state.prices[symbol])>0)) {
+    const rc = await resolveCoin(symbol);
+    if (rc && rc.src==="gecko" && rc.sym===symbol) { state.sources = state.sources||{}; state.sources[symbol] = {id:rc.id,name:rc.name,logo:rc.logo}; resolvedName = rc.name; }
+    else if (rc && (rc.src==="okx"||rc.src==="bybit") && rc.sym===symbol) { state.sources = state.sources||{}; state.sources[symbol] = {ex:rc.src}; applyTicker(symbol,rc.t.price,rc.t.pct,rc.t.hi,rc.t.lo,rc.t.vol); }
+    else if (!rc && !confirm(symbol+" was not found on Binance, OKX, Bybit or CoinGecko, so it will have no live price. Save it anyway?")) return;
+  }
+  const spend = amount*buyPrice + fee;
+  const deduct = !id && $("coinDeduct").checked && buyPrice>0 && amount>0;
+  if (deduct && spend > num(state.cash)+1e-9 && !confirm(`This purchase (${money(spend)}) is more than your USDC balance (${money(state.cash)}). The balance will go negative. Continue?`)) return;
+  const existing = state.portfolio.find(a=>a.id===id);
+  const duplicate = state.portfolio.find(a=>a.symbol===symbol && a.id!==id);
+  const logo = $("coinLogo").value.trim();
+  const tp = Math.max(0,num($("coinTp").value)), sl = Math.max(0,num($("coinSl").value)), note = $("coinNote").value.trim().slice(0,200);
+  const makeNew = () => state.portfolio.push({id:uid(),symbol,name:$("coinName").value.trim()||resolvedName||symbol,amount,buyPrice,buyFee:fee,logo,tp,sl,note,noPnl:$("coinNoPnl").checked,price:0,change24h:0,
+      lots: amount>0 ? [{id:uid(),qty:amount,price:buyPrice,fee,time:Date.now()}] : []});
+  if (duplicate && !id) {
+    if (confirm(`${symbol} is already in your portfolio.\n\nOK = add to the existing card\nCancel = create a SEPARATE new card`)) {
+      const cur = priceOf(duplicate) || duplicate.buyPrice || buyPrice;
+      addLot(duplicate,amount,buyPrice>0?buyPrice:cur,fee);
+      if (logo) duplicate.logo = logo;
+      if (tp) duplicate.tp = tp; if (sl) duplicate.sl = sl; if (note) duplicate.note = note;
+    } else makeNew();
+  } else if (existing) {
+    Object.assign(existing,{symbol,name:$("coinName").value.trim()||resolvedName||symbol,amount,buyPrice,buyFee:fee,logo,tp,sl,note,noPnl:$("coinNoPnl").checked});
+    existing.lots = amount>0 ? [{id:uid(),qty:amount,price:buyPrice,fee,time:Date.now()}] : [];
+  } else makeNew();
+  if (deduct) adjustCash(-spend);
+  markPortfolioChanged(); closeModal(); render(); fetchPrices(); connectLivePrices();
+}
+function deleteAsset(id){
+  const a = state.portfolio.find(x=>x.id===id);
+  if (!a || !confirm(`Delete ${a.symbol} from your portfolio?`)) return;
+  state.portfolio = state.portfolio.filter(x=>x.id!==id);
+  markPortfolioChanged(); render(); connectLivePrices();
+}
+function exportCsv(){
+  const header = ["Symbol","Name","Quantity","Price USD","Value USD","Value EGP","Average Buy USD","P/L USD","P/L Percent","24h Change Percent","P/L EGP"];
+  const rows = state.portfolio.map(a=>{
+    const p = priceOf(a), v = p*a.amount, x = pnlFor(a);
+    return [a.symbol,a.name,a.amount,p,v,currentEgp(v),a.buyPrice,a.buyPrice?x.pnl:"",a.buyPrice?x.pct:"",a.change24h,a.buyPrice&&state.usdEgp>0?x.pnl*state.usdEgp:""];
+  });
+  const csv = [header,...rows].map(r=>r.map(v=>'"'+safe(v).replace(/"/g,'""')+'"').join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8;"}));
+  const a = document.createElement("a"); a.href = url; a.download = "memox-portfolio.csv"; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ===== closed trades + monthly P/L ===== */
+const monthKey = t => { const d = new Date(t); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0"); };
+let viewMonth = monthKey(Date.now());
+function shiftMonth(n){ const [y,m] = viewMonth.split("-").map(Number); viewMonth = monthKey(new Date(y,m-1+n,1)); renderTrades(); }
+function renderTrades(){
+  const all = Array.isArray(state.trades) ? state.trades : [];
+  const list = all.filter(t=>monthKey(t.time)===viewMonth).sort((a,b)=>b.time-a.time);
+  let profit = 0, loss = 0;
+  for (const t of list) { if (t.pnl>=0) profit += t.pnl; else loss += t.pnl; }
+  const net = profit+loss, [y,m] = viewMonth.split("-").map(Number);
+  $("tradeMonth").textContent = new Date(y,m-1,1).toLocaleDateString("en-US",{month:"long",year:"numeric"});
+  $("mProfit").textContent = (profit>0?"+":"")+usd2(profit);
+  $("mLoss").textContent = usd2(loss);
+  $("mNet").textContent = (net>0?"+":"")+usd2(net);
+  $("mNet").className = "stat-value "+(net>0?"green":net<0?"red":""); { const ex = (Array.isArray(state.expenses)?state.expenses:[]).filter(x=>monthKey(x.time)===viewMonth).sort((a,b)=>b.time-a.time), et = ex.reduce((s,x)=>s+num(x.amount),0), na = net-et; $("mExp").textContent = et>0 ? "−"+usd2(et) : usd2(0); $("mNetAfter").textContent = (na>0?"+":"")+usd2(na)+(state.usdEgp>0?" · "+egpSigned(na):""); $("mNetAfter").className = "stat-value "+(na>0?"green":na<0?"red":""); $("expList").innerHTML = ex.length ? ex.map(x=>`<div class="trade-row"><div style="min-width:0"><div><strong>${escapeHtml(x.note||"Expense")}</strong><span class="trade-date">${new Date(x.time).toLocaleDateString("en-GB")}</span></div></div><div class="trade-pnl red">−${usd2(x.amount)}</div><button class="small-action" data-exp-del="${escapeHtml(x.id)}" aria-label="Delete expense">✕</button></div>`).join("") : `<div class="empty" style="padding:14px 10px">No expenses this month.</div>`; }
+  const fees = list.reduce((x,t)=>x+num(t.buyFee)+num(t.sellFee),0);
+  $("mNetEgp").textContent = (state.usdEgp>0 ? egpSigned(net)+" · " : "") + "Fees paid: " + usd2(fees);
+  {
+    const w = list.filter(t=>t.pnl>0), l = list.filter(t=>t.pnl<0);
+    const best = list.reduce((m,t)=>t.pnl>m?t.pnl:m,-Infinity), worst = list.reduce((m,t)=>t.pnl<m?t.pnl:m,Infinity);
+    $("tStats").innerHTML = list.length
+      ? `<div>Win rate<b>${(w.length/list.length*100).toFixed(0)}% <span class="muted" style="font-weight:500">(${w.length}/${list.length})</span></b></div><div>Best / Worst<b><span class="${best>0?"green":"red"}">${usd2(best)}</span> / <span class="${worst<0?"red":"green"}">${usd2(worst)}</span></b></div><div>Avg win<b class="green">${w.length?usd2(profit/w.length):"—"}</b></div><div>Avg loss<b class="red">${l.length?usd2(loss/l.length):"—"}</b></div>`
+      : "";
+  }
+  $("tradeList").innerHTML = list.length ? list.map(t=>`<div class="trade-row">
+    <div style="min-width:0"><div><strong>${escapeHtml(t.symbol)}${t.futures?" ⚡":""}</strong><span class="trade-date">${new Date(t.time).toLocaleDateString("en-GB")}</span></div>
+    <div class="trade-meta">${t.futures?`${escapeHtml(String(t.side).toUpperCase())} ${t.lev}x · `:""}${t.manual?"Manual entry":`${quantity(t.qty)} · ${priceFmt(t.buy)} → ${priceFmt(t.sell)}`}</div></div>
+    <div class="trade-pnl ${t.pnl>0?"green":t.pnl<0?"red":""}">${t.pnl>0?"+":""}${usd2(t.pnl)}</div>
+    <button class="small-action" data-trade-del="${escapeHtml(t.id)}" aria-label="Delete trade">✕</button></div>`).join("")
+    : `<div class="empty" style="padding:22px 10px">No closed positions this month.</div>`;
+  const todayKey = new Date(utc0Now()).toISOString().slice(0,10);
+  const log = (state.daily||[]).filter(x=>x.day.startsWith(viewMonth)).sort((p,q)=>p.day<q.day?1:-1);
+  $("dayList").innerHTML = log.length ? log.map(x=>{
+    const live = x.day===todayKey, end = Date.parse(x.day+"T00:00:00Z")+864e5, approx = !live && end-num(x.t) > 30*60000, c = x.pnl>0?"green":x.pnl<0?"red":"";
+    return `<div class="trade-row"><div><strong>${escapeHtml(x.day)}</strong><span class="trade-date">${live?"live · closes 00:00 UTC":approx?"closed (~)":"closed"}</span></div><div class="trade-pnl ${c}">${x.pnl>0?"+":""}${usd2(x.pnl)} <span class="muted" style="font-weight:500">${num(x.pct)>=0?"+":""}${num(x.pct).toFixed(2)}%</span></div><button class="small-action" data-day-del="${escapeHtml(x.day)}" aria-label="Delete day">✕</button></div>`;
+  }).join("") : `<div class="empty" style="padding:14px 10px">No daily records this month. Each day is saved automatically and locked at 00:00 UTC.</div>`;
+}
+function openClose(id){
+  const a = state.portfolio.find(x=>x.id===id); if (!a) return;
+  if (!(a.buyPrice>0)) { alert("Set the average buy price for "+a.symbol+" first (Edit), so profit can be calculated."); return; }
+  $("closeId").value = id;
+  $("closeTitle").textContent = "Close "+a.symbol;
+  $("closeInfo").textContent = `You hold ${quantity(a.amount)} · avg buy ${money(a.buyPrice)}`;
+  $("closeQty").value = a.amount;
+  $("closePrice").value = priceOf(a)||"";
+  $("closeDate").value = new Date().toISOString().slice(0,10);
+  $("closeFee").value = ""; $("closeFeeUnit").value = "pct"; $("closeAdd").checked = true;
+  previewClose();
+  $("closeBackdrop").classList.add("open");
+}
+function calcClose(a){
+  const q = num($("closeQty").value), p = num($("closePrice").value), feeIn = num($("closeFee").value);
+  const sellFee = $("closeFeeUnit").value==="pct" ? q*p*feeIn/100 : feeIn;
+  const buyFeePart = a.amount>0 ? num(a.buyFee)*q/a.amount : 0;
+  const cost = q*a.buyPrice + buyFeePart;
+  return {q,p,sellFee,buyFeePart,cost,proceeds:q*p-sellFee,pnl:q*p-sellFee-cost};
+}
+function previewClose(){
+  const a = state.portfolio.find(x=>x.id===$("closeId").value); if (!a) return;
+  const c = calcClose(a);
+  $("closePreview").innerHTML = `Bought: ${quantity(c.q)} × ${money(a.buyPrice)} = ${money(c.q*a.buyPrice)}${c.buyFeePart>0?` + ${money(c.buyFeePart)} fee`:""} → <strong>${money(c.cost)}</strong><br>Sold: ${quantity(c.q)} × ${money(c.p)} = ${money(c.q*c.p)}${c.sellFee>0?` − ${money(c.sellFee)} fee`:""} → <strong>${money(c.proceeds)}</strong><br>Net result: <strong class="${c.pnl>0?"green":c.pnl<0?"red":""}">${c.pnl>0?"+":""}${money(c.pnl)}</strong>${state.usdEgp>0?" · "+egpSigned(c.pnl):""}<br>USDC after: <strong>${money(num(state.cash)+($("closeAdd").checked?c.proceeds:0))}</strong>`;
+}
+function submitClose(e){
+  e.preventDefault();
+  const a = state.portfolio.find(x=>x.id===$("closeId").value); if (!a) return;
+  const c = calcClose(a);
+  if (!(c.q>0) || c.q>a.amount+1e-9 || !(c.sellFee>=0)) { alert("Quantity must be between 0 and "+quantity(a.amount)+", and the fee must be valid."); return; }
+  const d = $("closeDate").value ? new Date($("closeDate").value+"T12:00:00").getTime() : Date.now();
+  if (!Array.isArray(state.trades)) state.trades = [];
+  state.trades.push({id:uid(),symbol:a.symbol,name:a.name,qty:c.q,buy:a.buyPrice,sell:c.p,buyFee:c.buyFeePart,sellFee:c.sellFee,pnl:c.pnl,time:d});
+  scaleLots(a,Math.max(0,a.amount-c.q));
+  if (a.amount < 1e-12) state.portfolio = state.portfolio.filter(x=>x.id!==a.id);
+  if ($("closeAdd").checked) adjustCash(c.proceeds);
+  markPortfolioChanged();
+  $("closeBackdrop").classList.remove("open");
+  viewMonth = monthKey(d); render(); connectLivePrices();
+}
+
+/* ===== buy more / transfer ===== */
+const mvKind = () => $("mvMode").value==="buy" ? "buy" : $("mvDir").value;
+const mvAsset = () => state.portfolio.find(x=>x.id===$("mvId").value);
+function openMove(id,mode){
+  const a = state.portfolio.find(x=>x.id===id); if (!a) return;
+  $("mvId").value = id; $("mvMode").value = mode;
+  $("mvTitle").textContent = (mode==="buy"?"Buy more ":"Transfer ")+a.symbol;
+  $("mvInfo").textContent = `You hold ${quantity(a.amount)}${a.buyPrice>0?" · avg buy "+money(a.buyPrice):""}`;
+  $("mvDirRow").style.display = mode==="transfer" ? "" : "none";
+  $("mvDir").value = "in"; $("mvQty").value = "";
+  $("mvPrice").value = priceOf(a)||"";
+  $("mvFee").value = ""; $("mvFeeUnit").value = "pct";
+  $("mvDeduct").checked = !a.noPnl; $("mvExcl").value = "0";
+  syncMove();
+  $("mvBackdrop").classList.add("open");
+}
+function syncMove(){
+  const k = mvKind();
+  $("mvPriceRow").style.display = k==="out" ? "none" : "";
+  $("mvFeeRow").style.display = k==="buy" ? "" : "none";
+  $("mvDeductRow").style.display = k==="buy" ? "" : "none";
+  $("mvExclRow").style.display = k==="buy" ? "" : "none";
+  $("mvPriceLabel").textContent = k==="buy" ? "Buy price (USD) *" : "Cost basis price (USD)";
+  $("mvSubmit").textContent = k==="buy" ? "Add purchase" : k==="in" ? "Add transfer" : "Record transfer out";
+  previewMove();
+}
+function calcMove(a){
+  const k = mvKind(), q = num($("mvQty").value), p = num($("mvPrice").value), fi = num($("mvFee").value);
+  if (k==="out") return {k,q,p,fee:0,newAmount:a.amount-q,newAvg:a.buyPrice};
+  const fee = k==="buy" ? ($("mvFeeUnit").value==="pct" ? q*p*fi/100 : fi) : 0;
+  const newAmount = a.amount+q;
+  const newAvg = a.buyPrice>0&&newAmount>0 ? (a.amount*a.buyPrice+q*p)/newAmount : p;
+  return {k,q,p,fee,newAmount,newAvg};
+}
+function previewMove(){
+  const a = mvAsset(); if (!a) return;
+  const c = calcMove(a);
+  if (c.k==="out") { $("mvPreview").innerHTML = c.q>0 ? `After transfer: <strong>${quantity(c.newAmount)}</strong> held · avg buy stays ${a.buyPrice>0?money(a.buyPrice):"—"}.<br>No profit or loss is recorded.` : "Enter the quantity sent out."; return; }
+  $("mvPreview").innerHTML = c.q>0&&c.p>0
+    ? `This ${c.k==="buy"?"purchase":"transfer"}: ${quantity(c.q)} × ${money(c.p)} = ${money(c.q*c.p)}${c.fee>0?` + ${money(c.fee)} fee`:""}<br>New quantity: <strong>${quantity(c.newAmount)}</strong> · New average: <strong>${money(c.newAvg)}</strong>${c.k==="in"?"<br>Cost basis defaults to the current price, so your profit/loss doesn't change.":""}${c.k==="buy"?`<br>USDC after: <strong>${money(num(state.cash)-($("mvDeduct").checked?c.q*c.p+c.fee:0))}</strong>`:""}`
+    : "Enter quantity and price.";
+}
+function submitMove(e){
+  e.preventDefault();
+  const a = mvAsset(); if (!a) return;
+  const c = calcMove(a);
+  if (!(c.q>0)) { alert("Enter a valid quantity."); return; }
+  if (c.k==="out") {
+    if (c.q > a.amount+1e-9) { alert("You only hold "+quantity(a.amount)+"."); return; }
+    scaleLots(a,Math.max(0,a.amount-c.q));
+    if (a.amount < 1e-12) state.portfolio = state.portfolio.filter(x=>x.id!==a.id);
+  } else {
+    if (!(c.p>0) || !(c.fee>=0)) { alert("Enter a valid price."); return; }
+    if (c.k==="buy") {
+      const spend = c.q*c.p + c.fee;
+      if ($("mvDeduct").checked) {
+        if (spend > num(state.cash)+1e-9 && !confirm(`This purchase (${money(spend)}) is more than your USDC balance (${money(state.cash)}). The balance will go negative. Continue?`)) return;
+        adjustCash(-spend);
+      }
+    }
+    addLot(a,c.q,c.p,c.fee,c.k==="buy" ? Number($("mvExcl").value) : 0);
+  }
+  markPortfolioChanged();
+  $("mvBackdrop").classList.remove("open");
+  render(); fetchPrices(); connectLivePrices();
+}
+
+/* ===== swaps: separate tab ===== */
+const swAsset = () => state.portfolio.find(x=>x.id===$("swFrom").value);
+function renderSwaps(){
+  const L = [...(Array.isArray(state.swaps)?state.swaps:[])].sort((a,b)=>b.time-a.time);
+  const pnl = L.reduce((s,x)=>s+(x.real?num(x.pnl):0),0), fees = L.reduce((s,x)=>s+num(x.fee),0);
+  $("swCount").textContent = L.length;
+  $("swPnl").textContent = (pnl>0?"+":"")+usd2(pnl);
+  $("swPnl").className = "stat-value "+(pnl>0?"green":pnl<0?"red":"");
+  $("swFees").textContent = usd2(fees);
+  $("swapList").innerHTML = L.length ? L.map(x=>`<div class="trade-row">
+    <div style="min-width:0"><div><strong>${escapeHtml(x.from)} ⇄ ${escapeHtml(x.to)}</strong><span class="trade-date">${new Date(x.time).toLocaleDateString("en-GB")}</span></div>
+    <div class="trade-meta">${quantity(x.qty)} ${escapeHtml(x.from)} → ${quantity(x.got)} ${escapeHtml(x.to)} · value ${money(x.net)}</div></div>
+    <div class="trade-pnl ${x.real?(x.pnl>0?"green":x.pnl<0?"red":""):"muted"}">${x.real?(x.pnl>0?"+":"")+usd2(x.pnl):"—"}</div>
+    <button class="small-action" data-swap-del="${escapeHtml(x.id)}" aria-label="Delete swap record">✕</button></div>`).join("")
+    : `<div class="empty" style="padding:22px 10px">No swaps yet.</div>`;
+  syncSwapForm();
+}
+function swapLabel(a){ const d = state.portfolio.filter(x=>x.symbol===a.symbol).length>1; return a.symbol+(d?" ("+quantity(a.amount)+")":""); }
+function syncSwapForm(){
+  const sel = $("swFrom"); if (!sel) return;
+  const sig = state.portfolio.map(a=>a.id+":"+a.amount).join("|");
+  if (sel.dataset.sig!==sig) {
+    const cur = sel.value;
+    sel.innerHTML = state.portfolio.map(a=>`<option value="${escapeHtml(a.id)}">${escapeHtml(swapLabel(a))}</option>`).join("");
+    sel.dataset.sig = sig;
+    if (state.portfolio.some(a=>a.id===cur)) sel.value = cur;
+  }
+  const a = swAsset();
+  if (!a) { swInitFor = ""; $("swBal").textContent = "—"; $("swPreview").textContent = "Add an asset to your portfolio first."; return; }
+  if (swInitFor!==sel.value) { syncSwapFrom(); return; }
+  $("swBal").textContent = quantity(a.amount)+" "+a.symbol;
+  if (!swPriceManual) { const px = priceOf(a); if (px>0) $("swPrice").value = px; }
+  previewSwap();
+}
+function openSwap(id){
+  syncSwapForm();
+  if (id && state.portfolio.some(a=>a.id===id)) $("swFrom").value = id;
+  $("swTo").value = ""; swOther = false; $("swFee").value = ""; $("swRealize").checked = false;
+  swInitFor = ""; syncSwapForm();
+  setTimeout(()=>$("swTo").focus(),50);
+}
+let swPriceManual = false, swInitFor = "";
+let swGetManual = false;
+let swOther = false;
+function syncSwapFrom(){
+  const a = swAsset(); if (!a) return;
+  $("swBal").textContent = quantity(a.amount)+" "+a.symbol;
+  $("swFromLogo").innerHTML = coinImg(a.symbol,a.logo||heldLogo(a.symbol));
+  $("swQty").value = a.amount||""; $("swPrice").value = priceOf(a)||"";
+  swGetManual = false; swPriceManual = false; swInitFor = $("swFrom").value; $("swGet").value = "";
+  previewSwap();
+}
+const swQuote = {};
+const swPx = s => num(state.prices[s]) || num(swQuote[s]);
+let swQT = null;
+function queueSwapQuote(){
+  clearTimeout(swQT);
+  const s = $("swTo").value.trim().toUpperCase();
+  if (!s || swPx(s)>0) return;
+  swQT = setTimeout(async()=>{
+    const rc = await resolveCoin(s);
+    if (!rc || $("swTo").value.trim().toUpperCase()!==s) return;
+    let p = 0;
+    if (rc.src==="binance") p = num(rc.t.lastPrice);
+    else if (rc.src==="okx" || rc.src==="bybit") p = num(rc.t.price);
+    else if (rc.src==="gecko") { try { const r = await fetch("https://api.coingecko.com/api/v3/simple/price?ids="+encodeURIComponent(rc.id)+"&vs_currencies=usd"); if (r.ok) p = num(((await r.json())[rc.id]||{}).usd); } catch {} }
+    if (p>0) { swQuote[s] = p; previewSwap(); }
+  },600);
+}
+function calcSwap(a){
+  const q = num($("swQty").value), p = num($("swPrice").value), typed = swGetManual ? num($("swGet").value) : 0, fi = num($("swFee").value);
+  const to = $("swTo").value.trim().toUpperCase(), pt = swPx(to);
+  const fee = $("swFeeUnit").value==="pct" ? q*p*fi/100 : fi;
+  const buyFeePart = a.amount>0 ? num(a.buyFee)*q/a.amount : 0;
+  const cost = q*a.buyPrice + buyFeePart, net = q*p - fee;
+  const g = typed>0 ? typed : (pt>0 && net>0 ? net/pt : 0);
+  return {q,p,g,est:!(typed>0),pt,fee,buyFeePart,cost,net,pnl:net-cost};
+}
+function syncToList(){
+  const sel = $("swToSel"), a = swAsset(); if (!sel) return;
+  let cur = $("swTo").value.trim().toUpperCase();
+  if (a && cur === a.symbol) { $("swTo").value = ""; cur = ""; }
+  const syms = [...new Set(state.portfolio.map(x=>x.symbol))].filter(s=>!a||s!==a.symbol);
+  const sig = syms.join()+"|"+(a?a.symbol:"")+"|"+cur+"|"+swOther;
+  if (sel.dataset.sig===sig) return;
+  sel.dataset.sig = sig;
+  sel.innerHTML = `<option value="">Select</option>`+syms.map(s=>`<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("")+`<option value="__o">Other…</option>`;
+  sel.value = syms.includes(cur) ? cur : ((cur||swOther) ? "__o" : "");
+  $("swTo").style.display = sel.value==="__o" ? "" : "none";
+}
+function previewSwap(){
+  syncToList();
+  const a = swAsset(); if (!a) return;
+  const c = calcSwap(a), to = $("swTo").value.trim().toUpperCase(), ok = /^[A-Z0-9._-]{1,20}$/.test(to), T = escapeHtml(to||"?");
+  const lg = $("swToLogo");
+  if (ok) { if (lg.dataset.s!==to) { lg.dataset.s = to; lg.innerHTML = coinImg(to,heldLogo(to)); } } else { lg.innerHTML = ""; delete lg.dataset.s; }
+  if (!swGetManual) $("swGet").value = c.g>0 ? +c.g.toPrecision(8) : "";
+  $("swPayUsd").textContent = c.q>0&&c.p>0 ? "≈ "+usd2(c.q*c.p) : "$0.00";
+  $("swGetUsd").textContent = c.g>0&&c.net>0 ? "≈ "+usd2(c.net) : "$0.00";
+  if (!(c.q>0) || !(c.p>0)) { $("swPreview").textContent = "Enter the amount you want to swap."; return; }
+  const hasBuy = a.buyPrice>0, realize = $("swRealize").checked && hasBuy, byValue = realize || !hasBuy;
+  const basis = byValue ? c.net : c.cost;
+  let h = "";
+  if (!to) h = "Choose the coin you want to receive.";
+  else if (c.g>0) {
+    const lp = basis/c.g;
+    h = `Rate: 1 ${a.symbol} = <strong>${quantity(+(c.g/c.q).toPrecision(6))} ${T}</strong>`;
+    if (hasBuy) h += `<br>Your capital: <strong>${money(c.cost)}</strong>`;
+    h += `<br>Average in ${T}: <strong>${money(lp)}</strong> <span class="muted">(${byValue?"swap value":"original capital"})</span>`;
+    const tg = state.portfolio.find(x=>x.symbol===to), pl = tg ? ensureLots(tg).filter(l=>l.price>0) : [];
+    const pq = pl.reduce((s,l)=>s+l.qty,0), pc = pl.reduce((s,l)=>s+l.qty*l.price,0);
+    if (tg && pq>0) h += `<br>With your existing ${T}: ${money(pc/pq)} → <strong>${money((pc+c.g*lp)/(pq+c.g))}</strong>`;
+    if (c.fee>0) h += `<br>Fee: ${money(c.fee)}`;
+    if (realize) h += `<br>Realized: <strong class="${c.pnl>0?"green":c.pnl<0?"red":""}">${c.pnl>0?"+":""}${money(c.pnl)}</strong>${state.usdEgp>0?" · "+egpSigned(c.pnl):""}`;
+  } else h = `Fetching the ${T} price… or type the amount you receive.`;
+  $("swPreview").innerHTML = h;
+}
+async function submitSwap(e){
+  e.preventDefault();
+  const a = swAsset(); if (!a) return;
+  const c = calcSwap(a), to = $("swTo").value.trim().toUpperCase();
+  if (!/^[A-Z0-9._-]{1,20}$/.test(to)) { alert("Enter a valid coin symbol, such as SUI."); return; }
+  if (to === a.symbol) { alert("Choose a different coin."); return; }
+  if (!(c.q>0) || c.q>a.amount+1e-9) { alert("Quantity sold must be between 0 and "+quantity(a.amount)+"."); return; }
+  if (!(c.g>0)) { alert("No live price for "+to+" yet. Type the quantity received manually."); return; }
+  if (!(c.p>0) || !(c.fee>=0)) { alert("Enter valid prices and quantities."); return; }
+  let target = state.portfolio.find(x=>x.symbol===to), resolvedName = "";
+  if (!target && !srcOf(to) && !exOf(to) && !(num(state.prices[to])>0)) {
+    const rc = await resolveCoin(to);
+    state.sources = state.sources||{};
+    if (rc && rc.src==="gecko" && rc.sym===to) { state.sources[to] = {id:rc.id,name:rc.name,logo:rc.logo}; resolvedName = rc.name; }
+    else if (rc && (rc.src==="okx"||rc.src==="bybit") && rc.sym===to) { state.sources[to] = {ex:rc.src}; applyTicker(to,rc.t.price,rc.t.pct,rc.t.hi,rc.t.lo,rc.t.vol); }
+    else if (!rc && !confirm(to+" was not found on Binance, OKX, Bybit or CoinGecko, so it will have no live price. Continue anyway?")) return;
+  }
+  const realize = $("swRealize").checked && a.buyPrice>0;
+  const lotPrice = (realize || !(a.buyPrice>0)) ? c.net/c.g : c.cost/c.g;
+  if (!Array.isArray(state.swaps)) state.swaps = [];
+  state.swaps.push({id:uid(),from:a.symbol,to,qty:c.q,got:c.g,price:c.p,fee:c.fee,net:c.net,pnl:realize?c.pnl:0,real:realize,time:Date.now()});
+  scaleLots(a,Math.max(0,a.amount-c.q));
+  if (a.amount < 1e-12) state.portfolio = state.portfolio.filter(x=>x.id!==a.id);
+  if (target) addLot(target,c.g,lotPrice,0,0);
+  else state.portfolio.push({id:uid(),symbol:to,name:resolvedName||to,amount:c.g,buyPrice:lotPrice,buyFee:0,logo:"",tp:0,sl:0,note:"",noPnl:false,price:0,change24h:0,
+    lots:[{id:uid(),qty:c.g,price:lotPrice,fee:0,time:Date.now()}]});
+  markPortfolioChanged();
+  $("swTo").value = ""; swOther = false; $("swFee").value = ""; swInitFor = "";
+  render(); fetchPrices(); connectLivePrices();
+  toast(`Swapped ${quantity(c.q)} ${a.symbol} → ${quantity(c.g)} ${to}`);
+}
+$("swForm").addEventListener("submit",submitSwap);
+$("swFrom").addEventListener("change",syncSwapFrom);
+$("swPrice").addEventListener("input",()=>{ swPriceManual = true; });
+["swQty","swPrice","swTo","swFee"].forEach(id=>$(id).addEventListener("input",previewSwap));
+$("swTo").addEventListener("input",queueSwapQuote);
+$("swToSel").addEventListener("change",()=>{
+  const v = $("swToSel").value;
+  swGetManual = false; $("swGet").value = "";
+  if (v==="__o") { swOther = true; $("swTo").value = ""; $("swTo").style.display = ""; $("swTo").focus(); }
+  else { swOther = false; $("swTo").value = v; $("swTo").style.display = "none"; }
+  previewSwap(); queueSwapQuote();
+});
+$("swFlip").addEventListener("click",()=>{
+  const a = swAsset(), to = $("swTo").value.trim().toUpperCase(); if (!a) return;
+  if (!to) { alert("Choose the coin you want to receive first."); return; }
+  const t = state.portfolio.find(x=>x.symbol===to);
+  if (!t) { alert("You don't hold "+to+", so you can't pay with it."); return; }
+  const prev = a.symbol;
+  $("swFrom").value = t.id; syncSwapFrom();
+  $("swTo").value = prev; swOther = false; swGetManual = false; $("swGet").value = "";
+  previewSwap();
+});
+$("swFeeUnit").addEventListener("change",previewSwap);
+$("swRealize").addEventListener("change",previewSwap);
+$("swGet").addEventListener("input",()=>{ swGetManual = $("swGet").value!==""; previewSwap(); });
+$("swMarket").addEventListener("click",()=>{ swGetManual = false; $("swGet").value = ""; previewSwap(); });
+$("swMax").addEventListener("click",()=>{ const a = swAsset(); if (a) { $("swQty").value = a.amount; previewSwap(); } });
+$("swHalf").addEventListener("click",()=>{ const a = swAsset(); if (a) { $("swQty").value = +(a.amount/2).toPrecision(10); previewSwap(); } });
+document.addEventListener("click",e=>{
+  const el = e.target.closest("[data-swap-del]");
+  if (el && confirm("Delete this swap record? Your current holdings will not change.")) {
+    state.swaps = (state.swaps||[]).filter(x=>x.id!==el.dataset.swapDel); markPortfolioChanged(); renderSwaps();
+  }
+});
+
+/* ===== price alerts + take-profit / stop-loss notifications ===== */
+const fired = new Set();
+function toast(msg){
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._t); t._t = setTimeout(()=>{ t.style.display = "none"; },8000);
+}
+function notify(title,body){
+  toast(title+" — "+body);
+  try { if ("Notification" in window && Notification.permission==="granted") new Notification(title,{body,icon:"icons/icon-192.png"}); } catch {}
+}
+function checkAlerts(sym,price){
+  let changed = false;
+  for (const al of state.alerts||[]) {
+    if (al.sym!==sym || al.done) continue;
+    if ((al.dir==="above" && price>=al.price) || (al.dir==="below" && price<=al.price)) {
+      al.done = true; al.doneAt = Date.now(); changed = true;
+      notify("🔔 "+sym,`${al.dir==="above"?"rose above":"fell below"} ${priceFmt(al.price)} · now ${priceFmt(price)}`);
+    }
+  }
+  for (const a of state.portfolio) {
+    if (a.symbol!==sym) continue;
+    [["tp",a.tp,price>=a.tp,"🎯 Take profit hit"],["sl",a.sl,price<=a.sl,"🛑 Stop loss hit"]].forEach(([k,v,hit,msg])=>{
+      const key = a.id+k+v;
+      if (v>0 && hit && !fired.has(key)) { fired.add(key); notify(msg+" · "+sym,`${priceFmt(price)} (target ${priceFmt(v)})`); }
+    });
+  }
+  if (changed) { markPortfolioChanged(); renderDetail(); }
+}
+function openAlert(sym){
+  $("alSym").value = sym; $("alTitle").textContent = "Price alert · "+sym;
+  $("alDir").value = "above"; $("alPrice").value = num(state.prices[sym])||"";
+  $("alBackdrop").classList.add("open");
+  try { if ("Notification" in window && Notification.permission==="default") Notification.requestPermission(); } catch {}
+  setTimeout(()=>$("alPrice").focus(),50);
+}
+$("alForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const sym = $("alSym").value, p = num($("alPrice").value), dir = $("alDir").value, cur = num(state.prices[sym]);
+  if (!(p>0)) return;
+  if (cur>0 && ((dir==="above" && cur>=p) || (dir==="below" && cur<=p))) { alert("The price is already past that level. Pick a level it has not reached yet."); return; }
+  if (!Array.isArray(state.alerts)) state.alerts = [];
+  state.alerts.push({id:uid(),sym,dir,price:p,done:false,time:Date.now()});
+  markPortfolioChanged(); $("alBackdrop").classList.remove("open"); renderDetail();
+});
+$("alCancel").addEventListener("click",()=>$("alBackdrop").classList.remove("open"));
+
+/* ===== performance range buttons ===== */
+$("rng").addEventListener("click",e=>{
+  const b = e.target.closest("[data-r]"); if (!b) return;
+  perfRange = Number(b.dataset.r);
+  document.querySelectorAll("#rng button").forEach(x=>x.classList.toggle("on",x===b));
+  render();
+});
+
+/* ===== privacy mode ===== */
+function applyPriv(){ document.body.classList.toggle("priv",priv); $("privBtn").textContent = priv ? "🙈" : "👁"; }
+$("privBtn").addEventListener("click",()=>{ priv = !priv; try { localStorage.setItem("memox_priv",priv?"1":"0"); } catch {} applyPriv(); });
+applyPriv();
+
+/* ===== market strip: Fear & Greed, BTC dominance, total market cap ===== */
+async function loadMarket(){
+  try {
+    const [f,g] = await Promise.allSettled([
+      fetch("https://api.alternative.me/fng/?limit=1").then(r=>r.json()),
+      fetch("https://api.coingecko.com/api/v3/global").then(r=>r.json())
+    ]);
+    const fg = f.value && f.value.data && f.value.data[0];
+    const gd = g.value && g.value.data, btc = gd && gd.market_cap_percentage && gd.market_cap_percentage.btc, chg = gd && gd.market_cap_change_percentage_24h_usd;
+    const parts = [];
+    if (fg) parts.push(`Fear &amp; Greed <b class="${+fg.value>=55?"green":+fg.value<=45?"red":""}">${escapeHtml(fg.value)} · ${escapeHtml(fg.value_classification)}</b>`);
+    if (btc) parts.push(`BTC.D <b>${btc.toFixed(1)}%</b>`);
+    if (chg!=null) parts.push(`Mkt cap 24h <b class="${chg>0?"green":"red"}">${chg>0?"+":""}${chg.toFixed(2)}%</b>`);
+    $("mkStrip").innerHTML = parts.join(" · ");
+  } catch {}
+}
+
+/* ===== backup / import ===== */
+function download(name,text,type){
+  const url = URL.createObjectURL(new Blob([text],{type}));
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
+}
+$("backupBtn").addEventListener("click",()=>{
+  const d = {app:"memox",version:3,exportedAt:new Date().toISOString(),swaps:state.swaps||[],portfolio:state.portfolio,cash:num(state.cash),watchlist:state.watchlist,trades:state.trades||[],alerts:state.alerts||[],daily:state.daily||[],sources:state.sources||{},history:state.history};
+  download("memox-backup-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify(d,null,1),"application/json");
+});
+const parseCsv = t => t.replace(/^\uFEFF/,"").split(/\r?\n/).filter(l=>l.trim()).map(l=>{
+  const r = []; let c = "", q = false;
+  for (let i=0;i<l.length;i++) {
+    const ch = l[i];
+    if (q) { if (ch==='"' && l[i+1]==='"') { c += '"'; i++; } else if (ch==='"') q = false; else c += ch; }
+    else if (ch==='"') q = true; else if (ch===",") { r.push(c); c = ""; } else c += ch;
+  }
+  r.push(c); return r;
+});
+$("importBtn").addEventListener("click",()=>$("importFile").click());
+$("importFile").addEventListener("change",async e=>{
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  let text = ""; try { text = await f.text(); } catch { alert("Could not read the file."); return; }
+  try {
+    if (/\.json$/i.test(f.name) || text.trim().startsWith("{")) {
+      const d = JSON.parse(text);
+      if (!Array.isArray(d.portfolio)) throw new Error("bad");
+      if (!confirm("Replace your current portfolio, trades and alerts with this backup?")) return;
+      state = {...state,
+        portfolio:d.portfolio.map(normalizeAsset).filter(Boolean), cash:num(d.cash),
+        watchlist:Array.isArray(d.watchlist)?d.watchlist.filter(x=>/^[A-Z0-9]{1,20}$/.test(x)):[],
+        swaps:Array.isArray(d.swaps)?d.swaps:[], trades:Array.isArray(d.trades)?d.trades:[], alerts:Array.isArray(d.alerts)?d.alerts:[], daily:Array.isArray(d.daily)?d.daily:[],
+        sources:d.sources&&typeof d.sources==="object"?d.sources:{}, history:Array.isArray(d.history)?d.history:state.history};
+      markPortfolioChanged(); render(); fetchPrices(); connectLivePrices();
+      toast("Backup restored."); return;
+    }
+    const rows = parseCsv(text); if (rows.length<2) throw new Error("bad");
+    const h = rows[0].map(x=>x.trim().toLowerCase());
+    const find = re => h.findIndex(x=>re.test(x));
+    const iS = find(/symbol|ticker|coin/), iQ = find(/quantity|amount|qty|holding/), iB = find(/average buy|avg|buy price|cost/), iN = find(/^name/);
+    if (iS<0 || iQ<0) throw new Error("bad");
+    const fresh = []; let n = 0;
+    for (const r of rows.slice(1)) {
+      const sym = safe(r[iS]).trim().toUpperCase(), q = num(r[iQ]), b = iB>=0 ? num(r[iB]) : 0;
+      if (!/^[A-Z0-9._-]{1,20}$/.test(sym) || !(q>0)) continue;
+      const ex = state.portfolio.find(a=>a.symbol===sym);
+      if (ex) addLot(ex,q,b>0?b:(priceOf(ex)||0),0);
+      else { state.portfolio.push({id:uid(),symbol:sym,name:(iN>=0&&r[iN]?r[iN].trim():sym)||sym,amount:q,buyPrice:b,buyFee:0,logo:"",tp:0,sl:0,note:"",price:0,change24h:0,lots:[{id:uid(),qty:q,price:b,fee:0,time:Date.now()}]}); fresh.push(sym); }
+      n++;
+    }
+    if (!n) throw new Error("bad");
+    markPortfolioChanged(); render(); toast(n+" row"+(n===1?"":"s")+" imported. Fetching prices…");
+    await fetchPrices();
+    for (const s of fresh) {
+      if (num(state.prices[s])>0) continue;
+      if (FORCE_BYBIT.includes(s)) continue;
+      const rc = await resolveCoin(s); state.sources = state.sources||{};
+      if (rc && rc.src==="gecko" && rc.sym===s) state.sources[s] = {id:rc.id,name:rc.name,logo:rc.logo};
+      else if (rc && (rc.src==="okx"||rc.src==="bybit") && rc.sym===s) state.sources[s] = {ex:rc.src};
+    }
+    markPortfolioChanged(); await fetchPrices(); connectLivePrices();
+  } catch { alert("Could not import this file. Use a Memox JSON backup, or a CSV with Symbol and Quantity columns (Average Buy is optional)."); }
+});
+
+/* ===== language: English / Arabic (RTL) ===== */
+const AR = {
+  "Portfolio":"المحفظة","Trades":"الصفقات","Watchlist":"قائمة المراقبة","Chart":"الشارت","Your assets":"أصولك",
+  "Live prices and holdings":"الأسعار الحية وحيازاتك","Allocation":"التوزيع","Share of each asset in your total value":"نسبة كل أصل من إجمالي قيمتك",
+  "Monthly profit":"الربح الشهري","Realized results from closed positions":"نتائج الصفقات المغلقة","Profit":"الربح","Loss":"الخسارة","Net result":"الصافي",
+  "Total value (assets + USDC)":"إجمالي القيمة (الأصول + USDC)","Unrealized profit / loss":"الربح / الخسارة غير المحققة","USDC balance":"رصيد USDC",
+  "Portfolio performance":"أداء المحفظة","Edit":"تعديل","Add asset":"إضافة أصل","All":"الكل","Symbol":"الرمز","Last":"آخر سعر","Chg":"التغير","Chg%":"التغير %",
+  "Performance":"الأداء","Your position":"مركزك","Holding":"الكمية","Value":"القيمة","Average buy":"متوسط الشراء","Profit / loss":"الربح / الخسارة",
+  "Price alerts":"تنبيهات الأسعار","＋ New alert":"＋ تنبيه جديد","＋ Add to portfolio":"＋ أضف للمحفظة","Remove from watchlist":"إزالة من المراقبة",
+  "Transfer":"تحويل","Close position":"إغلاق المركز","Delete":"حذف","＋ Buy more":"＋ شراء المزيد","Price":"السعر","Avg buy":"متوسط الشراء","Invested":"المستثمر",
+  "Cancel":"إلغاء","Save asset":"حفظ الأصل","Add an asset":"إضافة أصل","Edit asset":"تعديل الأصل","Coin symbol *":"رمز العملة *","Display name":"الاسم",
+  "Quantity held *":"الكمية *","Average buy price (USD)":"متوسط سعر الشراء (USD)","Buy fee (optional)":"رسوم الشراء (اختياري)","Take profit (USD)":"جني الأرباح (USD)",
+  "Stop loss (USD)":"وقف الخسارة (USD)","Note":"ملاحظة","Logo URL (optional)":"رابط الشعار (اختياري)","Price alert":"تنبيه سعر","Above":"أعلى من","Below":"أقل من",
+  "Create alert":"إنشاء التنبيه","When the price is":"عندما يكون السعر","Price (USD) *":"السعر (USD) *","↓ Export CSV":"↓ تصدير CSV","↓ Backup (JSON)":"↓ نسخة احتياطية (JSON)",
+  "↑ Import (CSV / JSON)":"↑ استيراد (CSV / JSON)","Sign out":"تسجيل الخروج","↻ Refresh":"↻ تحديث","Sign in":"تسجيل الدخول","Create account":"إنشاء حساب",
+  "Username":"اسم المستخدم","Password":"كلمة المرور","Welcome back":"أهلاً بعودتك","No assets yet":"لا توجد أصول بعد","Save balance":"حفظ الرصيد","Close & record":"إغلاق وتسجيل",
+  "Quantity sold *":"الكمية المباعة *","Sell price (USD) *":"سعر البيع (USD) *","Date":"التاريخ","Add asset ":"إضافة أصل","Memox · Personal portfolio tracker":"Memox · متتبع محفظتك الشخصية"
+};
+AR["Daily profit / loss"] = "الربح / الخسارة اليومية";
+AR["Daily log"] = "سجل الأرباح اليومي";
+AR["Market cap"] = "القيمة السوقية";
+AR["Rank"] = "الترتيب"; AR["Swap"] = "سواب"; AR["Swaps"] = "السواب"; AR["＋ New swap"] = "＋ سواب جديد"; AR["New swap"] = "سواب جديد";
+AR["Calculator"] = "حاسبة"; AR["Sell price (USD)"] = "سعر البيع (USD)"; AR["Quantity"] = "الكمية"; AR["Quick price"] = "سعر سريع";
+AR["Sell fee (optional)"] = "رسوم البيع (اختياري)"; AR["Close"] = "إغلاق";
+AR["Or: I want a profit of (USD) → show the price"] = "أو: عايز أكسب (USD) → اعرض السعر";
+const EN = Object.fromEntries(Object.entries(AR).map(([k,v])=>[v,k]));
+let langQueued = false;
+function schedLang(){ if (langQueued) return; langQueued = true; requestAnimationFrame(()=>{ langQueued = false; applyLang(); }); }
+function applyLang(){
+  const rtl = lang==="ar", dict = rtl ? AR : EN;
+  document.documentElement.dir = rtl ? "rtl" : "ltr"; document.documentElement.lang = rtl ? "ar" : "en";
+  $("langBtn").textContent = rtl ? "English" : "العربية";
+  const w = document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT); let n;
+  while ((n = w.nextNode())) {
+    const p = n.parentNode; if (!p || /^(SCRIPT|STYLE|TEXTAREA)$/.test(p.tagName)) continue;
+    const t = n.nodeValue.trim(); if (t && dict[t]) n.nodeValue = n.nodeValue.replace(t,dict[t]);
+  }
+}
+$("langBtn").addEventListener("click",()=>{ lang = lang==="ar" ? "en" : "ar"; try { localStorage.setItem("memox_lang",lang); } catch {} applyLang(); });
+if (lang==="ar") applyLang();
+
+/* ===== expenses (Trades tab) ===== */
+$("expAdd").addEventListener("click",()=>{
+  const raw = prompt("Expense amount in USD (type egp after it for pounds, e.g. 500 egp):"); if (raw===null) return;
+  const isE = /egp|ج/i.test(raw); let v = parseFloat(String(raw).replace(/[^0-9.,]/g,"").replace(",","."));
+  if (!(v>0)) { alert("Enter a valid amount."); return; }
+  if (isE) { if (!(state.usdEgp>0)) { alert("EGP rate unavailable."); return; } v = v/state.usdEgp; }
+  const note = (prompt("Note (optional):")||"").trim().slice(0,80);
+  const nowM = monthKey(Date.now()), [y,m] = viewMonth.split("-").map(Number);
+  const time = viewMonth===nowM ? Date.now() : new Date(y,m-1,15,12).getTime();
+  if (!Array.isArray(state.expenses)) state.expenses = [];
+  state.expenses.push({id:uid(),amount:Math.round(v*100)/100,note,time});
+  markPortfolioChanged(); renderTrades();
+});
+document.addEventListener("click",e=>{
+  const el = e.target.closest("[data-exp-del]");
+  if (el && confirm("Delete this expense?")) { state.expenses = (state.expenses||[]).filter(x=>x.id!==el.dataset.expDel); markPortfolioChanged(); renderTrades(); }
+});
+
+/* ===== manual profit / loss entries (Trades tab) ===== */
+$("manAdd").addEventListener("click",()=>{
+  const raw = prompt("Profit amount in USD (use a minus for a loss; type egp after it for pounds, e.g. 500 egp or -200):"); if (raw===null) return;
+  const isE = /egp|ج/i.test(raw); let v = parseFloat(String(raw).replace(/[^0-9.,-]/g,"").replace(",","."));
+  if (!Number.isFinite(v) || v===0) { alert("Enter a valid amount."); return; }
+  if (isE) { if (!(state.usdEgp>0)) { alert("EGP rate unavailable."); return; } v = v/state.usdEgp; }
+  const note = (prompt("Note (optional):")||"").trim().slice(0,60);
+  const nowM = monthKey(Date.now()), [y,m] = viewMonth.split("-").map(Number);
+  const time = viewMonth===nowM ? Date.now() : new Date(y,m-1,15,12).getTime();
+  if (!Array.isArray(state.trades)) state.trades = [];
+  state.trades.push({id:uid(),symbol:note||"Manual",name:note||"Manual",qty:0,buy:0,sell:0,buyFee:0,sellFee:0,pnl:Math.round(v*100)/100,time,manual:true});
+  markPortfolioChanged(); viewMonth = monthKey(time); render();
+});
+
+/* ===== pull to refresh (mobile) ===== */
+(function(){
+  let y0 = null, pull = 0; const ptr = $("ptr");
+  addEventListener("touchstart",e=>{ y0 = (mq.matches && scrollY<=0 && !e.target.closest("#termChart,.modal")) ? e.touches[0].clientY : null; pull = 0; },{passive:true});
+  addEventListener("touchmove",e=>{
+    if (y0==null) return; pull = e.touches[0].clientY - y0;
+    ptr.classList.toggle("show",pull>40); ptr.textContent = pull>80 ? "Release to refresh" : "↓ Pull to refresh";
+  },{passive:true});
+  addEventListener("touchend",async()=>{
+    if (y0!=null && pull>80) { ptr.textContent = "Refreshing…"; await Promise.allSettled([fetchPrices(),fetchUsdEgpRate(),loadMarket()]); connectLivePrices(); }
+    ptr.classList.remove("show"); y0 = null; pull = 0;
+  });
+})();
+
+/* ===== profit calculator ===== */
+const calcAsset = () => state.portfolio.find(x=>x.id===$("calcId").value);
+function openCalc(id){
+  const a = state.portfolio.find(x=>x.id===id); if (!a) return;
+  $("calcId").value = id;
+  $("calcTitle").textContent = "Calculator · "+a.symbol;
+  $("calcInfo").textContent = `You hold ${quantity(a.amount)} · avg buy ${a.buyPrice>0?money(a.buyPrice):"—"} · now ${priceFmt(priceOf(a))}`;
+  $("calcQty").value = a.amount; $("calcPrice").value = ""; $("calcFee").value = ""; $("calcWant").value = "";
+  previewCalc();
+  $("calcBackdrop").classList.add("open");
+  setTimeout(()=>$("calcPrice").focus(),50);
+}
+function calcCostBasis(a,q){
+  return q*a.buyPrice + (a.amount>0 ? num(a.buyFee)*q/a.amount : 0);
+}
+function previewCalc(fromWant){
+  const a = calcAsset(); if (!a) return;
+  const q = Math.min(num($("calcQty").value), a.amount), now = priceOf(a);
+  const fi = num($("calcFee").value), pct = $("calcFeeUnit").value==="pct";
+  const cost = a.buyPrice>0 ? calcCostBasis(a,q) : 0;
+  /* reverse: desired profit -> required price */
+  if (fromWant && $("calcWant").value!=="" && q>0) {
+    const want = num($("calcWant").value);
+    const target = cost + want;
+    const p = pct ? target/(q*(1-fi/100)) : (target+fi)/q;
+    if (p>0 && Number.isFinite(p)) $("calcPrice").value = +p.toPrecision(8);
+  }
+  const p = num($("calcPrice").value);
+  if (!(p>0) || !(q>0)) { $("calcOut").textContent = "Enter a price to see your profit."; return; }
+  const sellFee = pct ? q*p*fi/100 : fi, gross = q*p, net = gross-sellFee;
+  const pnl = net-cost, pc = cost>0 ? pnl/cost*100 : 0, cls = pnl>0?"green":pnl<0?"red":"";
+  const vsNow = net - q*now;
+  const be = a.buyPrice>0 && q>0 ? (pct ? cost/(q*(1-fi/100)) : (cost+fi)/q) : 0;
+  const egp = v => state.usdEgp>0 ? " · "+egpSigned(v) : "";
+  $("calcOut").innerHTML =
+    `Sale: ${quantity(q)} × ${priceFmt(p)} = <strong>${money(gross)}</strong>${sellFee>0?` − ${money(sellFee)} fee`:""} → <strong>${money(net)}</strong>${state.usdEgp>0?` <span class="muted">(${money(net*state.usdEgp,"EGP")})</span>`:""}<br>`+
+    (a.buyPrice>0
+      ? `Cost: <strong>${money(cost)}</strong><br>Profit: <strong class="${cls}">${pnl>0?"+":""}${money(pnl)} (${pc>=0?"+":""}${pc.toFixed(1)}%)</strong>${egp(pnl)}<br>Break-even price: <strong>${priceFmt(be)}</strong><br>`
+      : `<span class="muted">No buy price set, so profit can't be calculated.</span><br>`)+
+    `Vs. current price: <strong class="${vsNow>0?"green":vsNow<0?"red":""}">${vsNow>0?"+":""}${money(vsNow)}</strong> · Price change: <strong>${now>0?((p/now-1)*100).toFixed(1)+"%":"—"}</strong><br>`+
+    `USDC after sale: <strong>${money(num(state.cash)+net)}</strong>`;
+}
+$("calcPrice").addEventListener("input",()=>{ $("calcWant").value = ""; previewCalc(); });
+$("calcQty").addEventListener("input",()=>previewCalc());
+$("calcFee").addEventListener("input",()=>previewCalc());
+$("calcFeeUnit").addEventListener("change",()=>previewCalc());
+$("calcWant").addEventListener("input",()=>previewCalc(true));
+$("calcQuick").addEventListener("click",e=>{
+  const b = e.target.closest("[data-cp]"), a = calcAsset(); if (!b || !a) return;
+  const base = priceOf(a); if (!(base>0)) return;
+  $("calcPrice").value = +(base*Number(b.dataset.cp)).toPrecision(8); $("calcWant").value = "";
+  previewCalc();
+});
+$("calcClose").addEventListener("click",()=>$("calcBackdrop").classList.remove("open"));
+$("calcBackdrop").addEventListener("click",e=>{ if (e.target===$("calcBackdrop")) $("calcBackdrop").classList.remove("open"); });
+
+/* ===== events ===== */
+document.addEventListener("click",e=>{
+  const t = e.target;
+  const pick = sel => t.closest(sel);
+  let el;
+  if ((el = pick("[data-toggle]"))) { const id = el.dataset.toggle; openDetails.has(id) ? openDetails.delete(id) : openDetails.add(id); renderCards(); return; }
+  if ((el = pick("[data-menu]"))) { openMenuId = openMenuId===el.dataset.menu ? null : el.dataset.menu; renderCards(); return; }
+  if (openMenuId) { openMenuId = null; renderCards(); }
+  if ((el = pick("[data-edit]"))) { const a = state.portfolio.find(x=>x.id===el.dataset.edit); if (a) openModal(a); }
+  if ((el = pick("[data-delete]"))) deleteAsset(el.dataset.delete);
+  if ((el = pick("[data-close]"))) openClose(el.dataset.close);
+  if ((el = pick("[data-buy]"))) openMove(el.dataset.buy,"buy");
+  if ((el = pick("[data-transfer]"))) openMove(el.dataset.transfer,"transfer");
+  if ((el = pick("[data-swap]"))) { if (mq.matches) setMView("swaps"); else setTab("swaps"); openSwap(el.dataset.swap); }
+  if ((el = pick("[data-calc]"))) openCalc(el.dataset.calc);
+  if ((el = pick("[data-trade-del]")) && confirm("Delete this closed trade from the record?")) {
+    state.trades = (state.trades||[]).filter(x=>x.id!==el.dataset.tradeDel); markPortfolioChanged(); render();
+  }
+  if ((el = pick("[data-nopnl]"))) { const a = state.portfolio.find(x=>x.id===el.dataset.nopnl); if (a) { a.noPnl = !a.noPnl; markPortfolioChanged(); render(); } }
+  if ((el = pick("[data-lot-pl]"))) {
+    const [aid,lid] = el.dataset.lotPl.split("|"), a = state.portfolio.find(x=>x.id===aid), l = a && ensureLots(a).find(x=>x.id===lid);
+    if (l) { l.x = (xm(l)+1)%3; markPortfolioChanged(); render(); }
+  }
+  if ((el = pick("[data-lot-del]"))) {
+    const [aid,lid] = el.dataset.lotDel.split("|"), a = state.portfolio.find(x=>x.id===aid);
+    if (a && confirm("Delete this purchase?")) {
+      ensureLots(a); a.lots = a.lots.filter(l=>l.id!==lid); recalc(a);
+      if (a.amount < 1e-12) state.portfolio = state.portfolio.filter(x=>x.id!==a.id);
+      markPortfolioChanged(); render(); connectLivePrices();
+    }
+  }
+  if ((el = pick("[data-day-del]")) && confirm("Delete this day from the log?")) { state.daily = (state.daily||[]).filter(x=>x.day!==el.dataset.dayDel); markPortfolioChanged(); renderTrades(); }
+  if ((el = pick("[data-al-add]"))) openAlert(el.dataset.alAdd);
+  if ((el = pick("[data-al-del]"))) { state.alerts = (state.alerts||[]).filter(x=>x.id!==el.dataset.alDel); markPortfolioChanged(); renderDetail(); }
+  if ((el = pick("[data-watch-add]"))) { openModal(); $("coinSymbol").value = el.dataset.watchAdd; setTimeout(()=>$("coinAmount").focus(),80); }
+  if ((el = pick("[data-watch-remove]"))) {
+    state.watchlist = (state.watchlist||[]).filter(x=>x!==el.dataset.watchRemove);
+    markPortfolioChanged(); render(); connectLivePrices(); loadTermChart(); loadDetail();
+  }
+});
+document.addEventListener("keydown",e=>{
+  if (e.key !== "Escape") return;
+  closeModal(); $("closeBackdrop").classList.remove("open"); $("mvBackdrop").classList.remove("open"); $("cashBackdrop").classList.remove("open"); $("alBackdrop").classList.remove("open"); $("calcBackdrop").classList.remove("open");
+});
+$("addBtn").addEventListener("click",()=>openModal());
+$("cancelBtn").addEventListener("click",closeModal);
+$("modalBackdrop").addEventListener("click",e=>{ if (e.target===$("modalBackdrop")) closeModal(); });
+["coinAmount","coinBuy","coinFee"].forEach(id=>$(id).addEventListener("input",previewBuy));
+$("coinFeeUnit").addEventListener("change",previewBuy);
+$("coinForm").addEventListener("submit",saveAsset);
+$("exportBtn").addEventListener("click",exportCsv);
+$("refreshBtn").addEventListener("click",async()=>{
+  $("refreshBtn").textContent = "Refreshing…";
+  await Promise.allSettled([fetchPrices(),fetchUsdEgpRate(),loadMarket()]);
+  connectLivePrices(); $("refreshBtn").textContent = "↻ Refresh";
+});
+$("closeForm").addEventListener("submit",submitClose);
+["closeQty","closePrice","closeFee"].forEach(id=>$(id).addEventListener("input",previewClose));
+$("closeFeeUnit").addEventListener("change",previewClose);
+$("closeCancel").addEventListener("click",()=>$("closeBackdrop").classList.remove("open"));
+$("prevMonth").addEventListener("click",()=>shiftMonth(-1));
+$("nextMonth").addEventListener("click",()=>shiftMonth(1));
+$("mvForm").addEventListener("submit",submitMove);
+["mvQty","mvPrice","mvFee"].forEach(id=>$(id).addEventListener("input",previewMove));
+$("mvFeeUnit").addEventListener("change",previewMove);
+$("mvDeduct").addEventListener("change",previewMove);
+$("mvDir").addEventListener("change",syncMove);
+$("mvCancel").addEventListener("click",()=>$("mvBackdrop").classList.remove("open"));
+$("cashBtn").addEventListener("click",()=>{ $("cashInput").value = num(state.cash)||""; $("cashBackdrop").classList.add("open"); setTimeout(()=>$("cashInput").focus(),50); });
+$("cashForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const v = Number($("cashInput").value);
+  if (!Number.isFinite(v)) { alert("Enter a valid amount."); return; }
+  state.cash = v; markPortfolioChanged(); $("cashBackdrop").classList.remove("open"); render();
+});
+$("cashCancel").addEventListener("click",()=>$("cashBackdrop").classList.remove("open"));
+$("closeAdd").addEventListener("change",previewClose);
+window.addEventListener("resize",drawChart);
+
+$("watchGrid").addEventListener("click",e=>{
+  const row = e.target.closest(".tv-row");
+  if (!row || e.target.closest("[data-watch-add],[data-watch-remove],.drag-handle")) return;
+  selectSym(row.dataset.sym);
+  if (mq.matches) setMView("chart");
+});
+$("watchForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const input = $("watchInput"), raw = input.value.trim();
+  if (!/^[A-Za-z0-9._-]{1,40}$/.test(raw)) { alert("Enter a coin symbol, such as SOL."); return; }
+  const rc = await resolveCoin(raw);
+  if (!rc) { alert("\u201c"+raw+"\u201d was not found on Binance, OKX, Bybit or CoinGecko. Try the coin's symbol or its CoinGecko ID (for example render-token). If it should exist, CoinGecko may be busy, so try again in a minute."); return; }
+  const symbol = rc.sym;
+  if (!Array.isArray(state.watchlist)) state.watchlist = [];
+  if (state.watchlist.includes(symbol)) { alert(symbol+" is already on your watchlist."); return; }
+  if (rc.src === "gecko") { state.sources = state.sources || {}; state.sources[symbol] = {id:rc.id,name:rc.name,logo:rc.logo}; }
+  else if (rc.src === "binance") { const t = rc.t; applyTicker(symbol,num(t.lastPrice),num(t.priceChangePercent),num(t.highPrice),num(t.lowPrice),num(t.quoteVolume)); }
+  else { state.sources = state.sources || {}; state.sources[symbol] = {ex:rc.src}; const t = rc.t; applyTicker(symbol,t.price,t.pct,t.hi,t.lo,t.vol); }
+  state.watchlist.push(symbol);
+  fixSources();
+  if (rc.src === "gecko") await fetchGeckoPrices();
+  input.value = "";
+  markPortfolioChanged(); render(); connectLivePrices(); fetchPrices(); selectSym(symbol);
+});
+/* watchlist reordering: drag the ⋮⋮ handle (mouse + touch), or ↑/↓ on the focused handle */
+$("watchGrid").addEventListener("pointerdown",e=>{
+  const handle = e.target.closest(".drag-handle"); if (!handle) return;
+  const row = handle.closest(".tv-row"), grid = $("watchGrid"); if (!row) return;
+  e.preventDefault();
+  watchDragging = true; grid.classList.add("sorting"); row.classList.add("dragging");
+  try { handle.setPointerCapture(e.pointerId); } catch {}
+  const move = ev => {
+    if (ev.clientY < 70) window.scrollBy(0,-12); else if (ev.clientY > window.innerHeight-70) window.scrollBy(0,12);
+    const others = [...grid.querySelectorAll(".tv-row:not(.dragging)")];
+    const next = others.find(r=>{ const b = r.getBoundingClientRect(); return ev.clientY < b.top+b.height/2; });
+    if (next) { if (row.nextElementSibling !== next) grid.insertBefore(row,next); }
+    else if (grid.lastElementChild !== row) grid.appendChild(row);
+  };
+  const end = () => {
+    handle.removeEventListener("pointermove",move); handle.removeEventListener("pointerup",end); handle.removeEventListener("pointercancel",end);
+    row.classList.remove("dragging"); grid.classList.remove("sorting");
+    const order = [...grid.querySelectorAll(".tv-row")].map(r=>r.dataset.sym);
+    watchDragging = false;
+    if (order.length === (state.watchlist||[]).length && order.join() !== state.watchlist.join()) { state.watchlist = order; markPortfolioChanged(); }
+    renderWatchlist();
+  };
+  handle.addEventListener("pointermove",move); handle.addEventListener("pointerup",end); handle.addEventListener("pointercancel",end);
+});
+$("watchGrid").addEventListener("keydown",e=>{
+  const handle = e.target.closest(".drag-handle");
+  if (!handle || (e.key!=="ArrowUp" && e.key!=="ArrowDown")) return;
+  e.preventDefault();
+  const sym = handle.closest(".tv-row").dataset.sym, list = state.watchlist, i = list.indexOf(sym), j = i+(e.key==="ArrowUp"?-1:1);
+  if (i<0 || j<0 || j>=list.length) return;
+  [list[i],list[j]] = [list[j],list[i]];
+  markPortfolioChanged(); renderWatchlist();
+  const again = $("watchGrid").querySelector(`.tv-row[data-sym="${sym}"] .drag-handle`);
+  if (again) again.focus();
+});
+
+/* ===== tabs ===== */
+const TAB_KEY = "coinfolio_tab";
+function setTab(name,save=true){
+  if (!["portfolio","trades","swaps"].includes(name)) name = "portfolio";
+  document.querySelectorAll(".tab").forEach(b=>{ const on = b.dataset.tab===name; b.classList.toggle("active",on); b.setAttribute("aria-selected",on?"true":"false"); });
+  document.querySelectorAll(".tab-panel").forEach(p=>p.classList.toggle("active",p.dataset.panel===name));
+  if (save) { try { localStorage.setItem(TAB_KEY,name); } catch {} }
+  if (name==="portfolio") drawAllocation(); else if (name==="trades") renderTrades(); else renderSwaps();
+}
+$("tabs").addEventListener("click",e=>{ const b = e.target.closest("[data-tab]"); if (b) setTab(b.dataset.tab); });
+
+/* ===== mobile views (bottom navigation) ===== */
+function setMView(name,save=true){
+  if (!["watch","chart","portfolio","trades","swaps"].includes(name)) name = "watch";
+  mview = name;
+  document.body.dataset.mview = name;
+  document.querySelectorAll("#mnav [data-mv]").forEach(b=>b.classList.toggle("active",b.dataset.mv===name));
+  if (save) { try { localStorage.setItem(MV_KEY,name); } catch {} }
+  if (!mq.matches) return;
+  if (name==="portfolio" || name==="trades" || name==="swaps") setTab(name,false);
+  window.scrollTo(0,0);
+  if (name==="chart") loadTermChart(true);
+  else if (name==="portfolio") setTimeout(()=>{ drawChart(); drawAllocation(); },0);
+}
+$("mnav").addEventListener("click",e=>{ const b = e.target.closest("[data-mv]"); if (b) setMView(b.dataset.mv); });
+mq.addEventListener("change",()=>{
+  if (mq.matches) setMView(mview,false);
+  else { termChartSym = ""; loadTermChart(true); }
+});
+
+function startApp(){
+  { let t = "portfolio"; try { t = localStorage.getItem(TAB_KEY)||"portfolio"; } catch {} setTab(t,false); }
+  setMView(mview,false);
+  if (!Array.isArray(state.watchlist)) state.watchlist = [];
+  if (!Array.isArray(state.alerts)) state.alerts = [];
+  if (!Array.isArray(state.swaps)) state.swaps = [];
+  if (!state.changes || typeof state.changes !== "object") state.changes = {};
+  if (!state.sources || typeof state.sources !== "object") state.sources = {};
+  fixSources();
+  render();
+  loadTermChart(); loadDetail();
+  if (allSymbols().length) { setStatus(false,"Loading prices…"); fetchPrices().finally(()=>connectLivePrices()); }
+  else setStatus(true,"Add assets to begin");
+  clearInterval(sparkTimer); sparkTimer = setInterval(()=>loadDetail(),300000);
+  fetchUsdEgpRate();
+  clearInterval(rateTimer); rateTimer = setInterval(fetchUsdEgpRate,60000);
+  loadMarket(); clearInterval(mkTimer); mkTimer = setInterval(loadMarket,600000);
+}
+
+/* ===== auth ===== */
+let authMode = "signin";
+function setAuthMessage(message,type=""){
+  const el = $("authMessage"); if (!el) return;
+  el.textContent = message; el.className = "auth-message"+(type?" "+type:"");
+}
+function setAuthMode(mode){
+  authMode = mode;
+  $("signInTab").classList.toggle("active",mode==="signin");
+  $("signUpTab").classList.toggle("active",mode==="signup");
+  $("authHeading").textContent = mode==="signin" ? "Welcome back" : "Create your account";
+  $("authSub").textContent = mode==="signin" ? "Sign in to open your portfolio from any device." : "Choose a username and password. Your portfolio starts empty and private to this account.";
+  $("authSubmit").textContent = mode==="signin" ? "Sign in" : "Create account";
+  $("authPassword").setAttribute("autocomplete",mode==="signin"?"current-password":"new-password");
+  setAuthMessage("");
+}
+function firebaseErrorMessage(error){
+  const m = {
+    "auth/invalid-credential":"Username or password is incorrect.",
+    "auth/user-not-found":"Account not found. Check your username or create an account.",
+    "auth/wrong-password":"Incorrect password.",
+    "auth/email-already-in-use":"That username is already taken.",
+    "auth/weak-password":"Use a password with at least 6 characters.",
+    "auth/invalid-email":"Enter a valid username using letters, numbers, dot, underscore, or hyphen.",
+    "auth/too-many-requests":"Too many attempts. Wait a little and try again.",
+    "auth/network-request-failed":"Network error. Check your internet connection.",
+    "auth/operation-not-allowed":"Enable Email/Password sign-in in Firebase Authentication settings."
+  };
+  return m[error?.code] || error?.message || "Sign-in failed. Check the Firebase setup and try again.";
+}
+$("signInTab").addEventListener("click",()=>setAuthMode("signin"));
+$("signUpTab").addEventListener("click",()=>setAuthMode("signup"));
+$("authForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const username = $("authUsername").value.trim().toLowerCase(), password = $("authPassword").value;
+  if (!/^[a-z0-9_.-]{3,24}$/.test(username)) { setAuthMessage("Username must be 3–24 characters: letters, numbers, dot, underscore, or hyphen.","error"); return; }
+  if (password.length < 6) { setAuthMessage("Password must be at least 6 characters.","error"); return; }
+  const email = username+"@coinfolio-login.com";
+  $("authSubmit").disabled = true;
+  $("authSubmit").textContent = authMode==="signin" ? "Signing in…" : "Creating account…";
+  setAuthMessage("");
+  try {
+    if (authMode==="signup") await createUserWithEmailAndPassword(auth,email,password);
+    else await signInWithEmailAndPassword(auth,email,password);
+  } catch (error) { setAuthMessage(firebaseErrorMessage(error),"error"); }
+  finally { $("authSubmit").disabled = false; $("authSubmit").textContent = authMode==="signin" ? "Sign in" : "Create account"; }
+});
+$("signOutBtn").addEventListener("click",async()=>{ await signOut(auth); });
+
+let appStartedForUid = "";
+onAuthStateChanged(auth,async user=>{
+  if (!user) {
+    try { localStorage.removeItem("memox_hint"); } catch {}
+    currentUser = null; cloudReady = false; appStartedForUid = "";
+    clearTimeout(cloudSaveTimer); clearInterval(rateTimer); clearTimeout(reconnectTimer); clearInterval(sparkTimer); clearInterval(mkTimer);
+    if (socket) { socket.onclose = null; try { socket.close(); } catch {} socket = null; }
+    state = defaultState(); activeStorageKey = STORAGE_KEY; document.title = "Memox — Crypto Portfolio";
+    $("mainApp").style.display = "none"; $("splash").style.display = "none"; $("authScreen").style.display = "flex";
+    return;
+  }
+  if (appStartedForUid === user.uid) return;
+  try { localStorage.setItem("memox_hint","1"); } catch {}
+  currentUser = user; cloudReady = false; appStartedForUid = user.uid;
+  activeStorageKey = STORAGE_KEY+"_"+user.uid;
+  state = defaultState();
+  try {
+    const local = JSON.parse(localStorage.getItem(activeStorageKey)||"null");
+    const showApp = () => {
+      $("userPill").textContent = "@"+(user.email||"").split("@")[0];
+      $("splash").style.display = "none"; $("authScreen").style.display = "none"; $("mainApp").style.display = "block";
+      startApp();
+    };
+    let started = false;
+    if (local && Array.isArray(local.portfolio)) { state = {...state,...local}; showApp(); started = true; }
+    const snap = await getDoc(doc(db,"users",user.uid));
+    if (snap.exists()) {
+      const cloud = snap.data();
+      state = {...defaultState(),...cloud,
+        portfolio: Array.isArray(cloud.portfolio) ? cloud.portfolio.map(normalizeAsset).filter(Boolean) : [],
+        prices: (local&&local.prices)||{},
+        history: Array.isArray(cloud.history) ? cloud.history : [],
+        watchlist: Array.isArray(cloud.watchlist) ? cloud.watchlist.filter(x=>/^[A-Z0-9]{1,20}$/.test(x)) : [],
+        changes: {}, stats: {}, cash: num(cloud.cash),
+        trades: Array.isArray(cloud.trades) ? cloud.trades : [],
+        alerts: Array.isArray(cloud.alerts) ? cloud.alerts : [],
+        daily: mergeDaily(cloud.daily,local&&local.daily),
+        swaps: Array.isArray(cloud.swaps) ? cloud.swaps : (local&&Array.isArray(local.swaps) ? local.swaps : [])};
+      fixSources();
+      persist();
+      if (started) { render(); fetchPrices(); connectLivePrices(); }
+    } else {
+      if (!started) { state = defaultState(); persist(); }
+      await setDoc(doc(db,"users",user.uid),{portfolio:[],usdEgp:0,history:[],trades:[],alerts:[],updatedAt:serverTimestamp()},{merge:true});
+    }
+    cloudReady = true;
+    if (!started) showApp();
+  } catch (error) {
+    console.error("Could not load Memox profile",error);
+    appStartedForUid = "";
+    $("splash").style.display = "none";
+    setAuthMessage("Could not load your account data. Check that Firestore is enabled and its rules allow signed-in users.","error");
+    $("authScreen").style.display = "flex";
+    await signOut(auth);
+  }
+});
+
+setInterval(()=>{ if (currentUser && cloudReady) fetchPrices(); },30000);
+})();
+</script>
+  <script>
+(function () {
+  var mq = matchMedia("(max-width:700px)");
+  var body = document.body;
+  var wlY = 0;
+  history.replaceState({ mv: "watch" }, "");
+  addEventListener("scroll", function () {
+    if (body.dataset.mview === "watch") wlY = scrollY;
+  }, { passive: true });
+  new MutationObserver(function () {
+    if (!mq.matches) return;
+    var v = body.dataset.mview || "watch";
+    if ((history.state && history.state.mv) === v) return;
+    history.pushState({ mv: v }, "");
+  }).observe(body, { attributes: true, attributeFilter: ["data-mview"] });
+  addEventListener("popstate", function (e) {
+    if (!mq.matches) return;
+    var v = (e.state && e.state.mv) || "watch";
+    var btn = document.querySelector('#mnav [data-mv="' + v + '"]');
+    if (btn) btn.click();
+    if (v === "watch") setTimeout(function () { scrollTo(0, wlY); }, 50);
+  });
+})();
+</script>
+</body>
+</html>
